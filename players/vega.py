@@ -749,6 +749,7 @@ class Vega:
     def __init__(self):
         self.seen = 0
         self.hits = {}
+        self.switches = {}
         self.calls = {}
 
     def _learn(self, outcome, bids):
@@ -771,6 +772,20 @@ class Vega:
                 for f in range(2 if sides == 3 else 1, 7):
                     if f != bet.face:
                         alt[hand.count(f) + wild] += 0.25 if sides == 3 else 0.2
+                if not duel and last and bet.face != last.face:
+                    # A raise on a different face also says something about
+                    # the hand that did not challenge the preceding bet.
+                    old = hand.count(last.face) + wild
+                    scale = 4 if sides == 3 else 5
+                    for key in self._switch_keys(m, sides, total, last, bet):
+                        hist = self.switches.get(key)
+                        if not hist:
+                            hist = [0, [0] * (m + 1), [0.0] * (m + 1)]
+                            self.switches[key] = hist
+                        hist[0] += 1
+                        hist[1][old] += 1
+                        for j, p in enumerate(alt):
+                            hist[2][j] += (scale * p - (old == j)) / (scale - 1)
                 broad, detail, _, _ = _keys(who, m, sides, total, bet, last, duel)
                 for key in (broad, detail):
                     counts = self.hits.get(key)
@@ -840,6 +855,12 @@ class Vega:
         current.reverse()
         return current
 
+    @staticmethod
+    def _switch_keys(m, sides, total, last, bet):
+        excess = last.quantity * sides - (total - m)
+        need = min(m + 1, max(0, (excess + sides // 2) // sides))
+        return (m, sides, need), (m, sides, need, bet.quantity == last.quantity)
+
     def _evidence(self, current, total, sides, duel):
         # A player's several bids describe a single hand. Use one distribution
         # for its latest signal instead of inventing extra independent dice.
@@ -859,11 +880,21 @@ class Vega:
                 a, b = _prior(m, sides, phase, need)
             wide = self.hits.get(broad)
             exact = self.hits.get(detail)
-            signals[player] = (
-                bet.face,
-                _mixture(a, wide, exact, 1),
-                _mixture(b, wide, exact, 2),
-            )
+            other = _mixture(b, wide, exact, 2)
+            same = _mixture(a, wide, exact, 1)
+            back, prior = 0, other
+            if not duel and last and bet.face != last.face:
+                back = last.face
+                coarse, fine = self._switch_keys(m, sides, total, last, bet)
+                first = self.switches.get(coarse)
+                second = self.switches.get(fine)
+                if first:
+                    for scale, hist in ((24, first), (32, second)):
+                        if hist:
+                            w = 1.0 / (scale + hist[0])
+                            prior = tuple(w * (scale * p + x) for p, x in zip(prior, hist[1]))
+                            other = tuple(w * (scale * p + x) for p, x in zip(other, hist[2]))
+            signals[player] = bet.face, same, other, back, prior
         return signals
 
     def _call_rate(self, actor, duel, sides, m, unseen, need, six, fitted):
@@ -944,14 +975,14 @@ class Vega:
         support = {f: hand.count(f) + wild for f in faces}
         for face in faces:
             own = support[face]
-            next_mass = reply[1 if reply[0] == face else 2] if reply else _binomial(r, sides)
+            next_mass = reply[1 if reply[0] == face else 4 if reply[3] == face else 2] if reply else _binomial(r, sides)
             if signals:
-                key = face if any(s[0] == face for s in signals.values()) else 0
+                key = face if any(s[0] == face or s[3] == face for s in signals.values()) else 0
                 tails = rest.get(key)
                 if tails is None:
                     mass = _binomial(max(0, base), sides)
-                    for f, same_face, other in signals.values():
-                        mass = _sum_dice(mass, same_face if f == face else other)
+                    for f, same_face, other, back, preceding in signals.values():
+                        mass = _sum_dice(mass, same_face if f == face else preceding if back == face else other)
                     tails = _tails(mass)
                     rest[key] = tails
             else:
