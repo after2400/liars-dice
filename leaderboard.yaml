@@ -1,5 +1,5 @@
-total_runs: 228
-last_updated: '2026-12-07T22:33:34Z'
+total_runs: 231
+last_updated: '2026-12-14T00:35:52Z'
 current_season_issue: 189
 players:
   Alice:
@@ -11,9 +11,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 1171
-        games: 12000
-        win_pct: 9.8
+        wins: 1255
+        games: 13000
+        win_pct: 9.7
   Bruno:
     display_name: Bruno
     github_username: zachaustin01
@@ -23,9 +23,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 1227
-        games: 12000
-        win_pct: 10.2
+        wins: 1303
+        games: 13000
+        win_pct: 10.0
   Cleo:
     display_name: Cleo
     github_username: zachaustin01
@@ -35,8 +35,8 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 148
-        games: 12000
+        wins: 153
+        games: 13000
         win_pct: 1.2
   Diego:
     display_name: Diego
@@ -51,9 +51,9 @@ players:
         games: 9000
         win_pct: 9.1
       L1:
-        wins: 1734
-        games: 6000
-        win_pct: 28.9
+        wins: 1977
+        games: 7000
+        win_pct: 28.2
   Finn:
     display_name: Finn
     github_username: after2400
@@ -63,9 +63,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 1787
-        games: 12000
-        win_pct: 14.9
+        wins: 1929
+        games: 13000
+        win_pct: 14.8
     avatar: hdyiihba/Finn_Carter.png
   Eva:
     display_name: Eva
@@ -80,9 +80,9 @@ players:
         games: 1000
         win_pct: 9.0
       L1:
-        wins: 2577
-        games: 11000
-        win_pct: 23.4
+        wins: 2836
+        games: 12000
+        win_pct: 23.6
     avatar: hdyiihba/Eva_Longoria.png
   Sloane:
     display_name: Sloane
@@ -93,26 +93,26 @@ players:
     times_inactive: 0
     tier_stats:
       CH:
-        wins: 1171
-        games: 12000
-        win_pct: 9.8
+        wins: 1286
+        games: 13000
+        win_pct: 9.9
     avatar: hdyiihba/Sloane_Avery.png
   Zara:
     display_name: Zara
     github_username: after2400
     date_added: '2026-06-09T20:12:00Z'
     tier: L1
-    tier_since: '2026-12-07T22:33:34Z'
+    tier_since: '2026-12-14T00:35:52Z'
     times_inactive: 0
     tier_stats:
       CH:
-        wins: 951
-        games: 11000
+        wins: 1029
+        games: 12000
         win_pct: 8.6
       L1:
-        wins: 532
-        games: 2000
-        win_pct: 26.6
+        wins: 802
+        games: 3000
+        win_pct: 26.7
     avatar: hdyiihba/Zara.png
   Remy:
     display_name: Remy
@@ -123,9 +123,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 2155
-        games: 12000
-        win_pct: 18.0
+        wins: 2350
+        games: 13000
+        win_pct: 18.1
     avatar: hdyiihba/Remy_Beasley.png
   Topper:
     display_name: Topper
@@ -136,8 +136,8 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 342
-        games: 12000
+        wins: 376
+        games: 13000
         win_pct: 2.9
     avatar: hdyiihba/Topper.png
   Pyro:
@@ -149,9 +149,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 343
-        games: 12000
-        win_pct: 2.9
+        wins: 361
+        games: 13000
+        win_pct: 2.8
     avatar: hdyiihba/Liar_Liar.png
   Nuke:
     display_name: Nuke LaLoosh
@@ -162,9 +162,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 2711
-        games: 10000
-        win_pct: 27.1
+        wins: 2939
+        games: 11000
+        win_pct: 26.7
       CH:
         wins: 334
         games: 4000
@@ -179,9 +179,9 @@ players:
     times_inactive: 0
     tier_stats:
       CH:
-        wins: 1180
-        games: 12000
-        win_pct: 9.8
+        wins: 1267
+        games: 13000
+        win_pct: 9.7
   Rick:
     display_name: Rick Sanchez
     github_username: zachaustin01
@@ -191,9 +191,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 1491
-        games: 12000
-        win_pct: 12.4
+        wins: 1597
+        games: 13000
+        win_pct: 12.3
   HonestAbe:
     display_name: Honest Abe
     github_username: DNiev
@@ -207,9 +207,9 @@ players:
         games: 2000
         win_pct: 7.2
       L1:
-        wins: 2543
-        games: 11000
-        win_pct: 23.1
+        wins: 2784
+        games: 12000
+        win_pct: 23.2
     avatar: dfcgw5cr6/Honest_Abe.jpg
   CalCulated:
     display_name: Cal Culatid
@@ -224,8 +224,8 @@ players:
         games: 5000
         win_pct: 29.5
       CH:
-        wins: 838
-        games: 9000
+        wins: 929
+        games: 10000
         win_pct: 9.3
     avatar: dfcgw5cr6/Cal_Culatid.jpg
   PeterGriffin:
@@ -237,9 +237,9 @@ players:
     times_inactive: 0
     tier_stats:
       CH:
-        wins: 990
-        games: 9000
-        win_pct: 11.0
+        wins: 1081
+        games: 10000
+        win_pct: 10.8
       L1:
         wins: 1252
         games: 4000
@@ -257,24 +257,24 @@ players:
         games: 1000
         win_pct: 3.1
       CH:
-        wins: 1312
-        games: 11000
+        wins: 1429
+        games: 12000
         win_pct: 11.9
   DeepThought:
     display_name: Deep Thought
     github_username: DNiev
     date_added: '2026-06-20T02:45:04Z'
-    tier: CH
-    tier_since: '2026-11-30T21:59:54Z'
+    tier: PRM
+    tier_since: '2026-12-14T00:29:02Z'
     times_inactive: 0
     tier_stats:
       CH:
-        wins: 1377
-        games: 8000
-        win_pct: 17.2
+        wins: 1537
+        games: 9000
+        win_pct: 17.1
       PRM:
-        wins: 675
-        games: 10000
+        wins: 745
+        games: 11000
         win_pct: 6.8
     avatar: dfcgw5cr6/Deep_Thought.jpg
   EvilStewie:
@@ -286,9 +286,9 @@ players:
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 1005
-        games: 12000
-        win_pct: 8.4
+        wins: 1078
+        games: 13000
+        win_pct: 8.3
   Meg:
     display_name: Meg Griffin
     github_username: after2400
@@ -298,9 +298,9 @@ players:
     times_inactive: 0
     tier_stats:
       L1:
-        wins: 1431
-        games: 12000
-        win_pct: 11.9
+        wins: 1530
+        games: 13000
+        win_pct: 11.8
     avatar: hdyiihba/Meg_Griffin.png
   Columbo:
     display_name: Columbo
@@ -315,9 +315,9 @@ players:
         games: 1000
         win_pct: 2.9
       CH:
-        wins: 923
-        games: 10000
-        win_pct: 9.2
+        wins: 1036
+        games: 11000
+        win_pct: 9.4
       L1:
         wins: 574
         games: 2000
@@ -331,8 +331,8 @@ players:
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 1221
-        games: 12000
+        wins: 1327
+        games: 13000
         win_pct: 10.2
     avatar: hdyiihba/The_Merovingian.png
   Oracle:
@@ -344,9 +344,9 @@ players:
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 1377
-        games: 12000
-        win_pct: 11.5
+        wins: 1480
+        games: 13000
+        win_pct: 11.4
     avatar: dfcgw5cr6/The_Oracle.gif
   Ripley:
     display_name: Ripley
@@ -357,21 +357,21 @@ players:
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 1279
-        games: 12000
-        win_pct: 10.7
+        wins: 1373
+        games: 13000
+        win_pct: 10.6
   Hal:
     display_name: HAL 9000
     github_username: fransposito
     date_added: '2026-07-01T23:05:55Z'
-    tier: PRM
-    tier_since: '2026-12-07T22:27:52Z'
+    tier: CH
+    tier_since: '2026-12-14T00:35:52Z'
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 679
-        games: 10000
-        win_pct: 6.8
+        wins: 735
+        games: 11000
+        win_pct: 6.7
       CH:
         wins: 1044
         games: 6000
@@ -390,9 +390,9 @@ players:
         games: 10000
         win_pct: 7.3
       CH:
-        wins: 504
-        games: 3000
-        win_pct: 16.8
+        wins: 652
+        games: 4000
+        win_pct: 16.3
   Littlefinger:
     display_name: Littlefinger
     github_username: max-cole
@@ -402,8 +402,8 @@ players:
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 2193
-        games: 12000
+        wins: 2374
+        games: 13000
         win_pct: 18.3
   Varys:
     display_name: Varys
@@ -414,8 +414,8 @@ players:
     times_inactive: 0
     tier_stats:
       PRM:
-        wins: 1587
-        games: 12000
+        wins: 1710
+        games: 13000
         win_pct: 13.2
   Retep:
     display_name: Retep
@@ -434,9 +434,9 @@ players:
         games: 1000
         win_pct: 32.4
       PRM:
-        wins: 1195
-        games: 6000
-        win_pct: 19.9
+        wins: 1389
+        games: 7000
+        win_pct: 19.8
     avatar: ohkyed3h/retep_avatar.jpg
 tournament_state:
   quarter: 2026-Q4
