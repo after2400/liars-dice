@@ -1,10 +1,15 @@
 name: Lint
 
+# Both jobs run files from the PR itself (its build and commitlint config), so
+# this must stay on `pull_request`, never `pull_request_target`, and its token
+# must stay read-only.
 on:
   pull_request:
     branches: [main]
-  pull_request_target:
-    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read # commitlint lists the PR's commits
 
 jobs:
   ruff:
@@ -14,9 +19,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-          # Safe: no step in this job references a secret, so the fork code
-          # checked out here never has token access. See #154 for the audit.
-          allow-unsafe-pr-checkout: true
 
       - uses: astral-sh/setup-uv@v8.2.0
         with:
@@ -33,15 +35,12 @@ jobs:
 
   commitlint:
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request_target' || github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-          # Safe: no step in this job references a secret. See #154 for the audit.
-          allow-unsafe-pr-checkout: true
 
       - uses: wagoid/commitlint-github-action@v6
         with:
