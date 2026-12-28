@@ -133,7 +133,10 @@ def import_player_specs_from_dir(directory) -> list["PlayerSpec"]:
     # class is never imported and never instantiated in this process.
     secure_environment()
     specs: list[PlayerSpec] = []
-    for filename in os.listdir(directory):
+    # Sorted because listdir order is up to the filesystem, and the order returned
+    # here reaches run_series, whose seeded shuffle permutes it: unsorted, the same
+    # seeds would replay different games on another checkout.
+    for filename in sorted(os.listdir(directory)):
         if not filename.endswith(".py"):
             continue
         stem = filename[:-3]

@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from game.components.exceptions import SecurityViolation
+from game.components.gamelog import GameLogHandler
 
 project_root = Path(__file__).parent.parent
 
@@ -47,7 +48,7 @@ args = _parse_args()
 
 # --- Logging setup ---
 
-file_handler = logging.FileHandler("gamelog.log", mode="w")
+file_handler = GameLogHandler("gamelog.log", mode="w")
 file_handler.setLevel(logging.DEBUG)
 
 console_handler = logging.StreamHandler()
