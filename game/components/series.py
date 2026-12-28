@@ -101,7 +101,7 @@ def _require_isolation_specs(players: list) -> list:
 
 
 def _build_worker_configs(
-    players: list, specs: list, readmodel_name: str, replay_seeds: list[int] | None
+    players: list, specs: list, readmodel_name: str, game_seeds: list[int] | None
 ) -> list[WorkerConfig]:
     """One WorkerConfig per player, built ONCE for the whole series.
 
@@ -117,11 +117,11 @@ def _build_worker_configs(
     unaffected (Task 9's in-process/isolated parity invariant for those still
     holds byte-for-byte).
 
-    series_seed is `replay_seeds[0]` when replaying a recorded series (so
-    replay reproduces the same worker RNG trajectory), else a fresh
-    `secrets.randbits(64)` generated once per series.
+    series_seed is `game_seeds[0]` when the series is being recorded or
+    replayed (so replay reproduces the recording's worker RNG trajectory), else
+    a fresh `secrets.randbits(64)` generated once per series.
     """
-    series_seed = replay_seeds[0] if replay_seeds else secrets.randbits(64)
+    series_seed = game_seeds[0] if game_seeds else secrets.randbits(64)
 
     return [
         WorkerConfig(
@@ -191,6 +191,13 @@ def run_series(
     if replay_seeds is not None and len(replay_seeds) != n_games:
         raise ValueError(f"replay_seeds length {len(replay_seeds)} != n_games {n_games}")
 
+    # One seed per game, known before the first game runs: the isolated workers
+    # are seeded from it too, so a recording and its replay must agree on it.
+    game_seeds = replay_seeds
+    if record_seeds is not None:
+        game_seeds = [secrets.randbits(64) for _ in range(n_games)]
+        record_seeds.extend(game_seeds)
+
     wins = {type(p).__name__: 0 for p in players}
     bet_history: list[dict] = []
     outcomes: list[dict] = []
@@ -205,7 +212,7 @@ def run_series(
             # leaking anything for the caller to clean up.
             specs = _require_isolation_specs(players)
             writer = ReadModelWriter(size_bytes=_readmodel_size_bytes(n_games, len(players)))
-            configs = _build_worker_configs(players, specs, writer.name, replay_seeds)
+            configs = _build_worker_configs(players, specs, writer.name, game_seeds)
             pool = WorkerPool(configs, timeout_s=worker_timeout_s)
 
         for game_num in range(1, n_games + 1):
@@ -215,14 +222,6 @@ def run_series(
                 if isinstance(handler, GameLogHandler):
                     handler.reset()
 
-            if replay_seeds is not None:
-                _seed: int | None = replay_seeds[game_num - 1]
-            elif record_seeds is not None:
-                _seed = secrets.randbits(64)
-                record_seeds.append(_seed)
-            else:
-                _seed = None
-
             winner = game_orchestrator(
                 players,
                 game_id=game_num,
@@ -230,7 +229,7 @@ def run_series(
                 outcomes=outcomes,
                 stats=stats,
                 tier=tier,
-                seed=_seed,
+                seed=game_seeds[game_num - 1] if game_seeds is not None else None,
                 perf=perf,
                 pool=pool,
                 writer=writer,
