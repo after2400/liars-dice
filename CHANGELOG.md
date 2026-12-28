@@ -1,6 +1,36 @@
 # CHANGELOG
 
 
+## v3.0.4 (2026-12-28)
+
+### 🐞 Bug Fixes
+
+- **config**: Keep release commits and trailers out of the changelog
+  ([#217](https://github.com/after2400/liars-dice/pull/217),
+  [`443381b`](https://github.com/after2400/liars-dice/commit/443381b8323aced62f013e46b51b3b8abfcdcb85))
+
+## Summary
+- Skip `chore(release)` commits in the changelog. PSR already excludes those matching its current commit message, but v0.9.1 predates the skip-CI suffix in that message and slipped through.
+- Match co-author and sign-off trailers case-insensitively, so GitHub's `Co-authored-by` lines from squash merges are dropped too (they currently show up in `CHANGELOG.md`).
+- Also drop `Claude-Session` trailers.
+
+## Test plan
+- [x] Rendered `format_body_without_footers` with sample `Co-authored-by`, `Co-Authored-By`, `Signed-off-by` and `Claude-Session` paragraphs: all dropped, real body kept. The macro on `origin/main` leaks `Co-authored-by`.
+- [ ] Next release's `CHANGELOG.md` has no trailer lines or `chore(release)` entries.
+
+### 📖 Documentation
+
+- Publish the Hall of Shame with Agent Smith, The Architect, and Malignant
+  ([`acd0ca9`](https://github.com/after2400/liars-dice/commit/acd0ca974e0d82103e9a921ff5a0aa402575ad87))
+
+Adopts the design spec drafted 2026-07-08 (merged here alongside its first real use, never landed on its own) and writes the three entries that are actually ready: Agent Smith and The Architect were already resolved, and Malignant's fix landed earlier this session. One additional disclosed bot stays undocumented per the spec's own gating rule — its entry must never describe a still-open hole, and its underlying engine fix hasn't shipped yet.
+
+- **specs**: Add Hall of Shame documentation pattern design
+  ([`e1c66a2`](https://github.com/after2400/liars-dice/commit/e1c66a2d70d21c1efedc9228af2d57c947333db2))
+
+Defines how to document bots that gain unfair advantage — post-merge catches, pre-merge whitehat disclosures, and future live engine catches — without ever publishing a working exploit.
+
+
 ## v3.0.3 (2026-09-01)
 
 ### 🐞 Bug Fixes
@@ -459,8 +489,6 @@ Relates to #172 (implements the copy-to-clipboard follow-up discussed there; the
 
 ---------
 
-Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
-
 
 ## v2.5.1 (2026-07-02)
 
@@ -482,8 +510,6 @@ Closes #169
 - [x] Validated both workflow YAML files parse correctly with `yq`
 
 ## Follow-up Once merged, manually re-dispatch `run-season.yml` to give HAL his first season games now that the race is fixed.
-
-Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
 
 
 ## v2.5.0 (2026-07-01)
@@ -508,8 +534,6 @@ Design doc: `docs/specs/2026-07-01-player-avatars-design.md`. This supersedes an
 - [x] Verified `lb_update_player.py` correctly syncs `avatar` into `leaderboard.yaml` on player-file edits
 
 ---------
-
-Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
 
 
 ## v2.4.1 (2026-07-01)
@@ -536,8 +560,6 @@ Closes #154.
 - [x] Bash syntax validated (`bash -n`) on all 4 extracted `run:` blocks
 - [x] Functionally smoke-tested the scope-check script against real diffs for all 3 branches: no changes → skip, non-player files touched → skip, players/-only → proceed
 - [ ] Confirm on a real fork PR after merge (existing open PRs #147/#150/#151 use `pull_request_target`, so they'll pick up this fix from `main` automatically on their next run — no need to touch those PRs directly)
-
-Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
 
 ### 🔁 Continuous Integration
 
@@ -611,8 +633,6 @@ Replaces Columbo's `_wilds_active()` bet_history scan with a direct read of `ctx
 
 cc @iappanaitis — no behavioural change.
 
-Co-authored-by: Chuck Lunskis <cl@after2400.com>
-
 
 ## v2.2.0 (2026-06-30)
 
@@ -663,8 +683,6 @@ Closes #129
 - [x] `just pytest-all` — 277 tests pass
 - [x] Review `season_summary.md` to confirm Season W% reflects this run and relegated players appear at top of new tier
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v2.1.0 (2026-06-30)
 
@@ -694,8 +712,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v2.0.0 (2026-06-29)
 
@@ -719,8 +735,6 @@ This empty commit carries the correctly-formatted message + `BREAKING CHANGE:` f
 ---
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.12.2 (2026-06-25)
@@ -751,8 +765,6 @@ Three tests in `test_leaderboard.py` and two in `test_register_player.py` were e
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.12.1 (2026-06-25)
 
@@ -769,8 +781,6 @@ Fixes #114
 **Changes:**
 - `series.py`: replace `type(p).__name__` with `p.name` on lines 22, 42, 43
 - `tests/test_main.py`: update `test_class_name_used_as_leaderboard_key` → `test_display_name_used_in_series_results`; set real `display_name` values in the fixture so `apply_display_names` produces the expected keys
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.12.0 (2026-06-25)
@@ -797,8 +807,6 @@ Closes #110
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.11.0 (2026-06-20)
 
@@ -823,8 +831,6 @@ Relates to #106.
 
 - [x] `just pytest-all` — 211 passed
 - [x] Smoke-tested `_scan_v1_players` logic directly against current `leaderboard.yaml` — returns correct 11 players
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.10.0 (2026-06-20)
@@ -866,8 +872,6 @@ Before: `list(bet_history)` + `list(outcomes)` copied on every player turn — O
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.9.0 (2026-06-19)
 
@@ -889,8 +893,6 @@ Single file changed: `game/simulation/quarter.py`
 Closes #89
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ### 🔁 Continuous Integration
 
@@ -917,8 +919,6 @@ Adds `workflow_dispatch` to the Sync Wiki workflow so it can be triggered manual
 - Uses `LEADERBOARD_PAT` (same token as the register step) for fork branch update permission
 
 Closes #92
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 - **workflows**: Grant contents: write so GITHUB_TOKEN can push to wiki
   ([#90](https://github.com/after2400/liars-dice/pull/90),
@@ -1096,8 +1096,6 @@ Closes #73
 
 ---
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.6.0 (2026-06-18)
 
@@ -1139,8 +1137,6 @@ Win counts from both pools combined → ranked globally → top promotes to CH, 
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.5.1 (2026-06-18)
 
@@ -1164,8 +1160,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 Merge before or alongside PR #70 (L1 pool splitting) — both are safe independently but this fix is needed before the league reaches 25 registered players.
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.5.0 (2026-06-18)
 
@@ -1188,8 +1182,6 @@ Previously new players waited until the next scheduled daily run (up to 24h) to 
 ## How it works
 
 1. Player PR merges → `update-leaderboard.yml` fires 2. Player registered into `leaderboard.yaml`, committed, pushed 3. `player_added` output set → dispatches `run-season.yml` 4. Season run queues behind any in-progress run (concurrency group) 5. Season runs, new player competes, settles into earned tier
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.4.8 (2026-06-18)
@@ -1215,8 +1207,6 @@ When multiple player PRs merge within seconds of each other, both workflows fire
 - [ ] Verify lint passes
 - [ ] Merge two player PRs in quick succession and confirm second workflow run shows as "queued" not running in parallel
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.4.7 (2026-06-18)
 
@@ -1234,8 +1224,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 ## Why
 
 With per-player-merge season runs coming, multiple runs on a single day will be the norm. The timestamp makes each comment distinguishable in the tracking issue without requiring any state tracking.
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ### 🏗 Chores
 
@@ -1378,8 +1366,6 @@ Closes #53
 - [x] CONTRIBUTING.md wiki link at the top is visible and correct
 - [x] All three wiki pages render cleanly on GitHub
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.4.3 (2026-06-17)
 
@@ -1424,8 +1410,6 @@ External contributors who fork the repo and open a player PR hit two failures wi
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 ### 📖 Documentation
 
 - Rename Run Monday → Run Season, add attribution, fix pytest docs
@@ -1445,8 +1429,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 - [x] Check README renders attribution correctly on the repo landing page
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.4.2 (2026-06-16)
@@ -1478,8 +1460,6 @@ Closes #48
 - [ ] No new players — confirm daily cron outputs "No new players since last run — skipping" and the `run` job is skipped
 - [ ] Monday run still works normally
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.4.1 (2026-06-16)
 
@@ -1505,8 +1485,6 @@ Closes #46
 - [ ] Merge a player PR on a non-Monday and confirm `update-leaderboard.yml` dispatches `run-monday.yml`
 - [ ] Confirm the dispatched run plays games and posts a summary to the tracking issue
 - [ ] Merge a player PR on a Monday and confirm no extra dispatch (cron handles it)
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.4.0 (2026-06-16)
@@ -1534,8 +1512,6 @@ Closes #36
 
 ---
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 ### 🔁 Continuous Integration
 
 - Skip auto-merge for admin player PRs ([#40](https://github.com/after2400/liars-dice/pull/40),
@@ -1555,8 +1531,6 @@ Admin-submitted `players/` PRs now post a ✅ comment and require a manual merge
 - [ ] Non-admin player PR → still auto-merges (existing behavior preserved)
 - [ ] Admin player PR → CI passes, comment posted, no auto-merge
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 - Use GITHUB_TOKEN for admin PR comment in register job
   ([#42](https://github.com/after2400/liars-dice/pull/42),
   [`ce79351`](https://github.com/after2400/liars-dice/commit/ce79351e6a963e9bc8eeaac99c894e37a05a366c))
@@ -1571,8 +1545,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 - [x] Merge this PR (non-player, merges normally)
 - [x] Rerun PR #41 CI — register job should post "✅ Validated. Admin player PR — merge manually when ready." without error
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ### 📖 Documentation
 
@@ -1596,8 +1568,6 @@ Updates both `CLAUDE.md` and `CONTRIBUTING.md` with simulation docs and several 
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 ### 🏗 Chores
 
 - **config**: Add player_tests/ sandbox and split pytest recipes
@@ -1616,8 +1586,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 - [x] `just pytest` exits 0 on empty `player_tests/` (no tests collected = not an error)
 - [x] `just pytest-all` runs 159 engine tests, all passing
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 - **config**: Add pythonpath to pytest so player_tests can import game modules
   ([`bf02d37`](https://github.com/after2400/liars-dice/commit/bf02d37c145b366da333f557ea34ccb759b1ea53))
@@ -1664,8 +1632,6 @@ Prevents new worktrees from inheriting commits from the current session HEAD. Pr
 - [x] `test_tier_none_crash_fails_validation` — registration rejects a player that crashes on `tier=None`
 - [x] `test_valid_player_with_tier_param` — well-behaved tier-aware player passes registration
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.1.0 (2026-06-15)
 
@@ -1691,8 +1657,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v1.0.2 (2026-06-15)
 
@@ -1716,8 +1680,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 ### 🏗 Chores
 
 - Remove wrkflw from just develop ([#32](https://github.com/after2400/liars-dice/pull/32),
@@ -1731,8 +1693,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 ## Test plan
 
 - [x] `just develop` completes without error on a fresh clone
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.0.1 (2026-06-14)
@@ -1759,8 +1719,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 ### 📖 Documentation
 
 - CONTRIBUTING.md, RULES.md, and PSR double-trigger fix
@@ -1783,8 +1741,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 - [x] Docs-only PRs no longer trigger register/validate jobs
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v1.0.0 (2026-06-14)
@@ -1812,13 +1768,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
-### 🏗 Chores
-
-- **release**: V0.9.1
-  ([`51ab5bc`](https://github.com/after2400/liars-dice/commit/51ab5bc1360d6afac956ba758063940075467d8d))
-
 
 ## v0.9.1 (2026-06-14)
 
@@ -1843,8 +1792,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 - [x] `season_utils.py` is the single source of truth for leaderboard I/O
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ### 🏗 Chores
 
@@ -1883,8 +1830,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v0.8.5 (2026-06-11)
 
@@ -1907,8 +1852,6 @@ Result: PRM=4 / CH=4 / L1=3.
 - [x] `uv run pytest -v` — full suite green (88 passed); no code changed.
 
 > Note: the Season Tracking workflow posts a **new** issue comment each run and never edits prior ones, so the last comment (2026-06-11) stays stale permanently. Corrected markdown to manually edit that comment will be provided separately.
-
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
 
 
 ## v0.8.4 (2026-06-11)
@@ -1943,8 +1886,6 @@ Design + plan: `docs/specs/2026-06-11-relegation-cascade-settlement-design.md`, 
 
 ---------
 
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
-
 
 ## v0.8.3 (2026-06-11)
 
@@ -1963,8 +1904,6 @@ Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
 - [x] Added `test_standings_games_column_shows_total_games_not_current_tier` (fails before, passes after).
 - [x] `uv run pytest -v` — full suite green (102 passed).
 
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
-
 
 ## v0.8.2 (2026-06-11)
 
@@ -1981,8 +1920,6 @@ These scopes mirror the existing directory layout; type stays `docs`, scope name
 
 ## Test Plan
 - [x] `git commit` with a `docs(specs):` / `docs(plans):` message passes the commitlint pre-commit hook (previously rejected by `scope-enum`).
-
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
 
 
 ## v0.8.1 (2026-06-11)
@@ -2004,8 +1941,6 @@ One player file, per the register-player one-player-per-PR rule. Unit tests will
 - [x] `uv run python -m game.validate players/pyro.py` — OK (20-char name passes the ≤25 limit, no parentheses)
 - [x] Verified locally against Topper in earlier integration runs (hair-trigger behavior confirmed)
 
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
-
 - **players**: Add Topper ([#18](https://github.com/after2400/liars-dice/pull/18),
   [`963217c`](https://github.com/after2400/liars-dice/commit/963217cd236083e91c6e183d9c7da0bff8e0c9fd))
 
@@ -2021,8 +1956,6 @@ One player file, per the register-player one-player-per-PR rule.
 - [x] `uv run python -m game.validate players/topper.py` — OK
 
 ---------
-
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
 
 ### 🐞 Bug Fixes
 
@@ -2053,8 +1986,6 @@ Companion (done outside this PR): `workflows: write` removed from the fine-grain
 
 ---------
 
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
-
 ### ✅ Testing
 
 - **tests**: Add self-contained example player template
@@ -2074,8 +2005,6 @@ Decoupled by design: only an admin can touch both `examples/players/` and `examp
 - [x] `uv run python -m game.validate examples/players/example.py` → OK
 - [ ] Confirm CI green on the PR
 
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
-
 ### ♻️ Refactoring
 
 - **tests**: Drop redundant per-function yaml imports
@@ -2094,8 +2023,6 @@ Removed all 9 local imports and pointed the call sites at the module-level `yaml
 - [x] `uv run ruff check tests/test_leaderboard.py` — clean
 - [x] `uv run ruff format --check tests/test_leaderboard.py` — formatted
 - [x] No `_yaml` references remain
-
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
 
 ### 🏗 Chores
 
@@ -2117,8 +2044,6 @@ Two related changes to player display-name handling:
 - [x] README + scheduled-league spec docs updated to "≤ 25"
 
 ---------
-
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
 
 
 ## v0.8.0 (2026-06-10)
@@ -2155,8 +2080,6 @@ Plan: `docs/plans/2026-06-10-duplicate-name-display.md`
 
 ---------
 
-Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
-
 
 ## v0.7.1 (2026-06-10)
 
@@ -2187,8 +2110,6 @@ CH had 4 players at capacity (Eva, Remy, Alice, Bruno). L1 was skipped (only Cle
 
 ---------
 
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 ### 🔁 Continuous Integration
 
 - **workflows**: Smart season scheduling — weekly + player-change trigger
@@ -2207,8 +2128,6 @@ Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 - [ ] Trigger `workflow_dispatch` — confirm guard outputs `run=true` and season runs
 - [ ] On a non-Monday with no recent player changes — confirm `run-season` job is skipped
 - [ ] Merge a player file change and confirm the next 9am UTC cron picks it up
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v0.7.0 (2026-06-09)
@@ -2241,8 +2160,6 @@ Eva and Sloane use `raw_bluff_rate` / `raw_bluff_rate_by_face` (unsmoothed) to e
 - [x] `uv run pytest tests/ -v` — 77 tests, all passing
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 
 ## v0.6.0 (2026-06-09)
@@ -2365,8 +2282,6 @@ Player PR flow: 1. `validate` and `register` jobs run — branch HEAD unchanged 
 - [x] Trigger `run-season.yml` via `workflow_dispatch` — confirm leaderboard and README update, summary posted to #4 *(post-merge)*
 - [x] Set repo variables `N_GAMES`, `TOP_N`, `SEASON_TRACKING_ISSUE=4` before first scheduled run
 
-Co-authored-by: Chuck Lunskis <cl@after2400.com>
-
 
 ## v0.3.0 (2026-06-08)
 
@@ -2383,8 +2298,6 @@ Co-authored-by: Chuck Lunskis <cl@after2400.com>
 Restricts repository writes so non-admins can only contribute to players/. CODEOWNERS requires owner review for all other files; guard-non-player-prs.yml rejects PRs from non-admins that touch anything outside players/ before they can be merged.
 
 ---------
-
-Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ### 📖 Documentation
 
