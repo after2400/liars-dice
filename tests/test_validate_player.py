@@ -1,6 +1,6 @@
 """Tests for game/validate.py (run via python -m game.validate)."""
 
-import importlib
+import importlib.util
 import pkgutil
 import subprocess
 import textwrap
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from game import validate as validate_module
-from game.validate import _ast_errors
+from game.validate import PlayerMetadata, _ast_errors, read_player_metadata
 
 REPO_ROOT = Path(__file__).parent.parent
 
@@ -687,3 +687,52 @@ def test_allowed_game_names_exist():
 def test_real_player_passes_ast_phase(player_file):
     """Tightening Phase 1 must not reject a bot already in the league."""
     assert _ast_errors(player_file.read_text(), player_file.stem) == []
+
+
+# --- read_player_metadata ---
+
+
+def test_metadata_reads_plain_and_annotated_assignments():
+    source = "class FooBot:\n    name = 'Foo'\n    avatar: str = 'cloud/foo.png'\n"
+    assert read_player_metadata(source, "foobot") == PlayerMetadata(
+        "FooBot", "Foo", "cloud/foo.png"
+    )
+
+
+def test_metadata_defaults():
+    """No name means the class name; a bare annotation assigns nothing."""
+    source = "class FooBot:\n    avatar: str\n"
+    assert read_player_metadata(source, "foobot") == PlayerMetadata("FooBot", "FooBot", None)
+
+
+def test_metadata_without_a_matching_class():
+    assert read_player_metadata("class Other:\n    pass\n", "foobot") is None
+
+
+@pytest.mark.parametrize("attr", ["name", "avatar"])
+@pytest.mark.parametrize("value", ["'a' + 'b'", "f'x'", "None", "OTHER"])
+def test_metadata_rejects_non_literals(attr, value):
+    with pytest.raises(ValueError, match=f"'{attr}' attribute must be a plain string literal"):
+        read_player_metadata(f"class Foo:\n    {attr} = {value}\n", "foo")
+
+
+def test_metadata_honours_the_encoding_declaration():
+    source = "# coding: latin-1\nclass Foo:\n    name = 'Zo\u00eb'\n".encode("latin-1")
+    assert read_player_metadata(source, "foo").name == "Zo\u00eb"
+
+
+@pytest.mark.parametrize(
+    "player_file", sorted((REPO_ROOT / "players").glob("*.py")), ids=lambda p: p.stem
+)
+def test_metadata_matches_the_real_class(player_file):
+    """Parsing gives what importing the file gives, for every bot in the league."""
+    metadata = read_player_metadata(player_file.read_bytes(), player_file.stem)
+    spec = importlib.util.spec_from_file_location(player_file.stem, player_file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    player_class = getattr(module, metadata.class_name)
+    assert metadata == PlayerMetadata(
+        player_class.__name__,
+        getattr(player_class, "name", player_class.__name__),
+        getattr(player_class, "avatar", None),
+    )

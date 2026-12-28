@@ -15,6 +15,8 @@ Exits 0 on success, 1 on any failure.
 import ast
 import re
 import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from game.components.isolation import protocol
@@ -309,6 +311,66 @@ _CLASS_STR_ATTR_VALIDATORS = {
 }
 
 
+def _find_class_node(tree: ast.Module, stem: str) -> ast.ClassDef | None:
+    """The top-level class whose name matches the filename stem (case-insensitive)."""
+    return next(
+        (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.lower() == stem.lower()),
+        None,
+    )
+
+
+def _class_str_attrs(class_node: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
+    """Yield (attribute, value node) for each class-level name/avatar assignment, in order."""
+    for node in class_node.body:
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id in _CLASS_STR_ATTR_VALIDATORS:
+                yield target.id, node.value
+
+
+@dataclass(frozen=True)
+class PlayerMetadata:
+    class_name: str  # exact case, as written in the file
+    name: str  # display name; the class name if the class sets none
+    avatar: str | None
+
+
+def read_player_metadata(source: str | bytes, stem: str) -> PlayerMetadata | None:
+    """Read a player's class name, display name and avatar without running the file.
+
+    For callers that hold credentials (the registration and sync scripts), which
+    must never import a contributor's file. Returns None if no class matches
+    `stem`. Raises SyntaxError if the source does not parse, and ValueError if
+    `name` or `avatar` is not a plain string literal, which Phase 1 refuses too.
+    The values are not checked against validate_display_name/validate_avatar.
+
+    Pass the file's bytes rather than its text, so that an encoding declaration
+    is honoured as Python itself would.
+    """
+    class_node = _find_class_node(ast.parse(source), stem)
+    if class_node is None:
+        return None
+    attrs: dict[str, str] = {}
+    for attr_name, value_node in _class_str_attrs(class_node):
+        if not (isinstance(value_node, ast.Constant) and isinstance(value_node.value, str)):
+            raise ValueError(_not_a_literal(attr_name))
+        attrs[attr_name] = value_node.value  # a later assignment wins, as at runtime
+    return PlayerMetadata(
+        class_name=class_node.name,
+        name=attrs.get("name", class_node.name),
+        avatar=attrs.get("avatar"),
+    )
+
+
+def _not_a_literal(attr_name: str) -> str:
+    return f"Class '{attr_name}' attribute must be a plain string literal"
+
+
 def _check_str_literal(attr_name: str, value_node: ast.expr, errors: list[str]) -> None:
     """Validate a class-level attribute's AST value is a string literal passing its rule."""
     validator = _CLASS_STR_ATTR_VALIDATORS[attr_name]
@@ -317,7 +379,7 @@ def _check_str_literal(attr_name: str, value_node: ast.expr, errors: list[str]) 
         if err:
             errors.append(err)
     else:
-        errors.append(f"Class '{attr_name}' attribute must be a plain string literal")
+        errors.append(_not_a_literal(attr_name))
 
 
 def _check_algo_signature(node: ast.FunctionDef, errors: list[str]) -> None:
@@ -405,11 +467,7 @@ def _ast_errors(source: str, stem: str) -> list[str]:
                 if attr in _BLOCKED_ATTRS:
                     errors.append(f"Line {node.lineno}: access to '{attr}' is not allowed")
 
-    # Find the class whose name matches the filename stem (case-insensitive).
-    class_node = next(
-        (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.lower() == stem.lower()),
-        None,
-    )
+    class_node = _find_class_node(tree, stem)
     if class_node is None:
         errors.append(f"No class named '{stem}' (case-insensitive) found")
         return errors
@@ -426,18 +484,8 @@ def _ast_errors(source: str, stem: str) -> list[str]:
 
     # Check name/avatar if present as class-level attributes. Must be plain
     # string literals — dynamic values cannot be validated without execution.
-    for node in class_node.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id in _CLASS_STR_ATTR_VALIDATORS:
-                    _check_str_literal(target.id, node.value, errors)
-        elif isinstance(node, ast.AnnAssign):
-            if (
-                isinstance(node.target, ast.Name)
-                and node.target.id in _CLASS_STR_ATTR_VALIDATORS
-                and node.value is not None
-            ):
-                _check_str_literal(node.target.id, node.value, errors)
+    for attr_name, value_node in _class_str_attrs(class_node):
+        _check_str_literal(attr_name, value_node, errors)
 
     return errors
 
@@ -453,11 +501,7 @@ def _find_class_name(source: str, stem: str) -> str | None:
     cheap parse rather than threading extra return state through
     _ast_errors -- simpler to keep the two phases decoupled.
     """
-    tree = ast.parse(source)
-    class_node = next(
-        (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.lower() == stem.lower()),
-        None,
-    )
+    class_node = _find_class_node(ast.parse(source), stem)
     if class_node is None:
         return None
     algo_node = next(
