@@ -86,7 +86,7 @@ def run_season(
 
     for tier in tier_order:
         data = _load_lb(lb_path)
-        tier_player_names = set(get_tier_players(data, tier))
+        tier_player_names = get_tier_players(data, tier)
 
         all_players = import_player_classes_from_dir(players_dir)
         apply_display_names(all_players, data.get("players", {}))
@@ -102,6 +102,7 @@ def run_season(
         if tier == "L1" and len(players) > _POOL_MAX:
             n_pools = math.ceil(len(players) / _POOL_MAX)
             players_by_name = {type(p).__name__: p for p in players}
+            # Stable sort over a list: ties keep leaderboard order, as in run_season.py.
             seeded_names = sorted(
                 tier_player_names,
                 key=lambda n: (
@@ -277,7 +278,7 @@ def main() -> None:
         meta = replaydb.get_meta()
         lb_data = json.loads(meta["lb_snapshot"])
         tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False)
-        _yaml.safe_dump(lb_data, tmp)
+        _yaml.safe_dump(lb_data, tmp, sort_keys=False)  # player order breaks seeding ties
         tmp.close()
         temp_lb_path = tmp.name
         lb_path = temp_lb_path
