@@ -5,11 +5,13 @@ Environment variables:
   PLAYER_FILE       path to the player .py file (e.g. players/fred.py)
   GITHUB_USERNAME   the PR author's GitHub login (github.actor)
 
+The player file is only parsed, never imported: this runs in a job that holds
+GitHub credentials, so contributor code must not execute here.
+
 Exits 0 on success, 1 on validation failure.
 Prints "entry_tier=<tier>" to stdout for the workflow to capture.
 """
 
-import importlib.util
 import os
 import sys
 from datetime import datetime, timezone
@@ -48,42 +50,31 @@ def main():
     github_username = os.environ["GITHUB_USERNAME"]
     module_name = Path(player_file).stem  # e.g. "fred" from "players/fred.py"
 
-    # Ensure the repo root (cwd) is on sys.path so player files (and the
-    # game.validate import below) can resolve 'game'.
+    # Ensure the repo root (cwd) is on sys.path so the game.validate import
+    # below can resolve 'game'.
     if "" not in sys.path and "." not in sys.path:
         sys.path.insert(0, "")
 
-    from game.validate import validate_avatar, validate_display_name
+    from game.validate import read_player_metadata, validate_avatar, validate_display_name
 
-    spec = importlib.util.spec_from_file_location(module_name, player_file)
-    if spec is None or spec.loader is None:
+    if Path(player_file).suffix != ".py":
         print(f"ERROR: Cannot load {player_file} as a Python module.")
         sys.exit(1)
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
-    except Exception as e:
+        metadata = read_player_metadata(Path(player_file).read_bytes(), module_name)
+    except (OSError, SyntaxError, ValueError) as e:
         print(f"ERROR: Failed to import {player_file}: {e}")
         sys.exit(1)
 
-    # Find class matching filename (case-insensitive)
-    player_class = next(
-        (
-            getattr(module, name)
-            for name in dir(module)
-            if name.lower() == module_name.lower() and isinstance(getattr(module, name), type)
-        ),
-        None,
-    )
-    if player_class is None:
+    if metadata is None:
         print(
             f"ERROR: No class matching '{module_name}' found in {player_file}. "
             f"Class name must match filename (e.g. class Fred in fred.py)."
         )
         sys.exit(1)
 
-    class_name = player_class.__name__
-    display_name = getattr(player_class, "name", class_name)
+    class_name = metadata.class_name
+    display_name = metadata.name
 
     # Validate display name (shared rules live in game.validate)
     name_error = validate_display_name(display_name)
@@ -91,7 +82,7 @@ def main():
         print(f"ERROR: {name_error}")
         sys.exit(1)
 
-    avatar = getattr(player_class, "avatar", None)
+    avatar = metadata.avatar
     if avatar is not None:
         avatar_error = validate_avatar(avatar)
         if avatar_error:

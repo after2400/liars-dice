@@ -139,3 +139,14 @@ def test_isolated_series_runs_end_to_end_with_loader_players(tmp_path):
     result = run_series(players, n_games=2, isolated=True, worker_timeout_s=10.0)
 
     assert sum(result.wins.values()) == 2
+
+
+def test_loads_a_bot_with_a_declared_encoding(tmp_path):
+    """game.validate accepts such a file, so one must not stop the whole roster loading."""
+    (tmp_path / "encoded.py").write_bytes(
+        b"# coding: latin-1\nclass Encoded:\n    name = 'Zo\xeb'\n"
+        b"    def algo(self, ctx):\n        return None\n"
+    )
+
+    specs = import_player_specs_from_dir(str(tmp_path))
+    assert [s.player_obj.name for s in specs] == ["Zo\u00eb"]
