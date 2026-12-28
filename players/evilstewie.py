@@ -8,18 +8,13 @@ from game.components.context import GameContext
 logger = logging.getLogger(__name__)
 
 
-# Decisions log: writes independently of the game logging setup.
-# Each run overwrites decisions.log so it reflects only the latest game(s).
+# Decisions log: independent of the game logging setup, and silent by default.
+# Players may not open files, so to read it attach a handler to the
+# "evilstewie.decisions" logger from a local test or script.
 def _setup_decisions_logger() -> logging.Logger:
     dlog = logging.getLogger("evilstewie.decisions")
     dlog.propagate = False
-    if "zachaustin" not in __file__:
-        dlog.addHandler(logging.NullHandler())
-        return dlog
-    dlog.setLevel(logging.DEBUG)
-    handler = logging.FileHandler("decisions.log", mode="w", delay=True)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    dlog.addHandler(handler)
+    dlog.addHandler(logging.NullHandler())
     return dlog
 
 
