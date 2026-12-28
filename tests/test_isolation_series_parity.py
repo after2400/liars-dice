@@ -100,8 +100,7 @@ def test_isolated_and_in_process_series_produce_identical_results(tmp_path):
 
     # game_orchestrator's seeded shuffle permutes whatever order it is handed, so
     # the same seeds only replay the same games if both legs start from the same
-    # player order. The loader returns os.listdir order, which is up to the
-    # filesystem, so line it up with the in-process leg explicitly.
+    # player order. Line the loader's order up with the in-process leg explicitly.
     class_order = list(_BOT_CLASS_NAMES.values())
     isolated_players = sorted(
         import_player_classes_from_dir(str(tmp_path)),
