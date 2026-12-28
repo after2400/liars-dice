@@ -3,6 +3,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from game.components.gamelog import GameLogHandler
 from game.components.isolation.pool import WorkerPool
 from game.components.isolation.readmodel import ReadModelWriter
 from game.components.isolation.seeding import derive_worker_seed
@@ -208,11 +209,11 @@ def run_series(
             pool = WorkerPool(configs, timeout_s=worker_timeout_s)
 
         for game_num in range(1, n_games + 1):
-            # Reset file logs so gamelog.log reflects only the current game
+            # Reset gamelog.log so it reflects only the current game. Only our own
+            # handler: other FileHandlers on the root logger aren't ours to truncate.
             for handler in logging.root.handlers:
-                if isinstance(handler, logging.FileHandler):
-                    handler.stream.seek(0)
-                    handler.stream.truncate(0)
+                if isinstance(handler, GameLogHandler):
+                    handler.reset()
 
             if replay_seeds is not None:
                 _seed: int | None = replay_seeds[game_num - 1]
