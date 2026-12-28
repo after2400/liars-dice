@@ -375,7 +375,7 @@ def main() -> None:
         meta = replaydb.get_meta()
         lb_data = json.loads(meta["lb_snapshot"])
         tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False)
-        _yaml.safe_dump(lb_data, tmp)
+        _yaml.safe_dump(lb_data, tmp, sort_keys=False)  # player order breaks seeding ties
         tmp.close()
         temp_lb_path = tmp.name
         lb_path = temp_lb_path
