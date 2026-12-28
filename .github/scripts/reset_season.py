@@ -45,10 +45,32 @@ from game.season.utils import (  # noqa: E402
 _DRY_RUN = os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
 
 
+def _seed_order(data: dict) -> list[str]:
+    """Players strongest-first: by tier (PRM first → DED last), then win% within it."""
+    from game.components.leaderboard import get_tier_players
+
+    players = data.get("players", {})
+
+    def _win_pct(name: str) -> float:
+        ts = players[name].get("tier_stats", {})
+        total_w = sum(t.get("wins", 0) for t in ts.values())
+        total_g = sum(t.get("games", 0) for t in ts.values())
+        return total_w / total_g if total_g else 0.0
+
+    seeded: list[str] = []
+    for tier in ("PRM", "CH", "L1", "DED", "inactive"):
+        seeded.extend(sorted(get_tier_players(data, tier), key=_win_pct, reverse=True))
+    return seeded
+
+
 def zero_stats(lb_path: str, quarter: str) -> None:
-    """Zero all tier_stats and mark the tournament quarter. Idempotent.
+    """Start a new quarter: zero all tier_stats and reset tournament_state. Idempotent.
 
     If tournament_state.quarter already matches quarter, this is a no-op.
+
+    The state is replaced, not updated: the later steps skip when they find
+    their own marker in it (pool_results, issue_created), so a marker left over
+    from last quarter would turn this quarter's tournament into a no-op.
     """
     data = _load_lb(lb_path)
     state = data.get("tournament_state") or {}
@@ -56,11 +78,10 @@ def zero_stats(lb_path: str, quarter: str) -> None:
         print(f"[skip] zero_stats: already zeroed for {quarter}")
         return
 
+    # Seeding needs the win% that is about to be zeroed, so record it first.
+    data["tournament_state"] = {"quarter": quarter, "seeding": _seed_order(data)}
     for player in data.get("players", {}).values():
         player["tier_stats"] = {}
-
-    state["quarter"] = quarter
-    data["tournament_state"] = state
     _save_lb(data, lb_path)
     print(f"[done] zero_stats: all tier_stats cleared for {quarter}")
 
@@ -91,11 +112,11 @@ def _run_pool(pool: list[str], n_games: int, lb_path: str) -> tuple[dict[str, in
 
 
 def run_pools(lb_path: str, n_games: int) -> None:
-    """Form pools from current standings and run tournament games. Idempotent.
+    """Form pools from last quarter's standings and run tournament games. Idempotent.
 
-    Players are seeded by tier order (PRM first → DED last), then by total
-    win% descending within each tier. Pools are distributed via S-curve.
-    Results stored in tournament_state.pool_results.
+    Players are seeded in the order zero_stats() recorded (see _seed_order).
+    Pools are distributed via S-curve. Results stored in
+    tournament_state.pool_results.
     """
     data = _load_lb(lb_path)
     state = data.get("tournament_state") or {}
@@ -104,22 +125,10 @@ def run_pools(lb_path: str, n_games: int) -> None:
         print("[skip] run_pools: pool_results already present")
         return
 
-    from game.components.leaderboard import get_tier_players
-
-    tier_order = ["PRM", "CH", "L1", "DED", "inactive"]
-    seeded: list[str] = []
-    players_data = data.get("players", {})
-
-    def _win_pct(name: str) -> float:
-        ts = players_data[name].get("tier_stats", {})
-        total_w = sum(t.get("wins", 0) for t in ts.values())
-        total_g = sum(t.get("games", 0) for t in ts.values())
-        return total_w / total_g if total_g else 0.0
-
-    for tier in tier_order:
-        in_tier = get_tier_players(data, tier)
-        in_tier.sort(key=_win_pct, reverse=True)
-        seeded.extend(in_tier)
+    # Start from the current roster, not the recorded list: if this run resumes
+    # a failed one, players may have joined (they go last) or left since.
+    rank = {name: i for i, name in enumerate(state.pop("seeding", []))}
+    seeded = sorted(_seed_order(data), key=lambda name: rank.get(name, len(rank)))
 
     n_players = len(seeded)
     n_pools = max(1, math.ceil(n_players / 8))

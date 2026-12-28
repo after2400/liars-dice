@@ -177,6 +177,144 @@ def test_zero_stats_is_idempotent(tmp_path):
     assert result2["players"]["Alice"]["tier_stats"]["PRM"]["wins"] == 99
 
 
+def test_zero_stats_drops_previous_quarters_results(tmp_path):
+    """A new quarter must not inherit last quarter's progress markers.
+
+    run_pools() and create_season_issue() skip when they find pool_results and
+    issue_created, so anything left over makes the new tournament a no-op.
+    """
+    mod = _load()
+    lb = _make_lb(
+        {"Alice": _player("PRM")},
+        tournament_state={
+            "quarter": "2026-Q3",
+            "pool_results": {"pool_0": {"Alice": 5}},
+            "issue_created": True,
+        },
+    )
+    path = tmp_path / "lb.yaml"
+    path.write_text(yaml.dump(lb))
+
+    mod.zero_stats(str(path), quarter="2026-Q4")
+
+    state = yaml.safe_load(path.read_text())["tournament_state"]
+    assert state["quarter"] == "2026-Q4"
+    assert "pool_results" not in state
+    assert "issue_created" not in state
+
+
+def test_run_pools_seeds_from_standings_before_the_reset(tmp_path, monkeypatch):
+    """Pools are seeded by last quarter's win%, although zero_stats() has
+    already cleared it by the time run_pools() forms them."""
+    mod = _load()
+    pools = []
+    monkeypatch.setattr(
+        mod,
+        "_run_pool",
+        lambda pool, n_games, lb_path: pools.append(pool) or (dict.fromkeys(pool, 1), []),
+    )
+    # File order is worst-to-best within each tier.
+    lb = _make_lb(
+        {
+            "ChLow": _player("CH", wins=300),
+            "ChHigh": _player("CH", wins=400),
+            "PrmLow": _player("PRM", wins=10),
+            "PrmMid": _player("PRM", wins=20),
+            "PrmHigh": _player("PRM", wins=30),
+        }
+    )
+    path = tmp_path / "lb.yaml"
+    path.write_text(yaml.dump(lb, sort_keys=False))
+
+    mod.zero_stats(str(path), quarter="2026-Q3")
+    mod.run_pools(str(path), n_games=10)
+
+    # One pool, so its order is the seeding: tier first, then win%.
+    assert pools == [["PrmHigh", "PrmMid", "PrmLow", "ChHigh", "ChLow"]]
+
+
+def test_run_pools_handles_roster_changes_after_the_reset(tmp_path, monkeypatch):
+    """If a run fails after zero_stats() and is resumed later, players who joined
+    since still get games, and players who left are not entered."""
+    mod = _load()
+    pools = []
+    monkeypatch.setattr(
+        mod,
+        "_run_pool",
+        lambda pool, n_games, lb_path: pools.append(pool) or (dict.fromkeys(pool, 1), []),
+    )
+    path = tmp_path / "lb.yaml"
+    path.write_text(
+        yaml.dump(_make_lb({"Gone": _player("PRM"), "Stays": _player("CH")}), sort_keys=False)
+    )
+    mod.zero_stats(str(path), quarter="2026-Q3")
+
+    data = yaml.safe_load(path.read_text())
+    del data["players"]["Gone"]
+    data["players"]["Joined"] = _player("L1", wins=0, games=0)
+    path.write_text(yaml.dump(data, sort_keys=False))
+    mod.run_pools(str(path), n_games=10)
+
+    assert pools == [["Stays", "Joined"]]
+
+
+def test_consecutive_quarters_each_run_their_own_tournament(tmp_path, monkeypatch):
+    """Two quarters in a row through main(): the second must play its own games,
+    include players who joined in between, and open its own tracking issue."""
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    mod = _load()
+    lb_path = tmp_path / "lb.yaml"
+    monkeypatch.setenv("LEADERBOARD_PATH", str(lb_path))
+    monkeypatch.setenv("SUMMARY_FILE", str(tmp_path / "summary.md"))
+    monkeypatch.setenv("README_PATH", str(tmp_path / "README.md"))
+    monkeypatch.setenv("GH_REPO", "owner/repo")
+    (tmp_path / "README.md").write_text("# Test\n")
+
+    strongest_first: list[str] = []
+    played: list[str] = []
+    issues: list[str] = []
+
+    def fake_run_pool(pool, n_games, lb_path):
+        played.extend(pool)
+        return {n: 100 - strongest_first.index(n) for n in pool}, []
+
+    monkeypatch.setattr(mod, "_run_pool", fake_run_pool)
+    monkeypatch.setattr(mod, "_gh_create_issue", lambda t, repo: issues.append(t) or len(issues))
+    monkeypatch.setattr(mod, "_gh_post_comment", lambda issue, body_file, repo: None)
+
+    names = [f"P{i}" for i in range(10)]
+    lb_path.write_text(yaml.dump(_make_lb({n: _player("L1") for n in names})))
+
+    monkeypatch.setenv("TODAY", "2026-07-06")
+    strongest_first[:] = names
+    mod.main()
+    q3 = yaml.safe_load(lb_path.read_text())
+    assert q3["players"]["P0"]["tier"] == "PRM"
+    assert q3["players"]["P9"]["tier"] == "L1"
+
+    # A newcomer joins mid-quarter, and the form book is turned upside down.
+    q3["players"]["Newcomer"] = _player("L1")
+    lb_path.write_text(yaml.dump(q3))
+    played.clear()
+    monkeypatch.setenv("TODAY", "2026-10-05")
+    strongest_first[:] = ["Newcomer", *reversed(names)]
+    mod.main()
+
+    q4 = yaml.safe_load(lb_path.read_text())
+    assert sorted(played) == sorted(["Newcomer", *names])
+    assert q4["players"]["Newcomer"]["tier"] == "PRM"
+    assert q4["players"]["P9"]["tier"] == "PRM"
+    assert q4["players"]["P0"]["tier"] == "L1"
+    assert issues == ["2026-Q3 Season", "2026-Q4 Season"]
+    assert q4["current_season_issue"] == 2
+
+    # Re-running the same quarter still changes nothing.
+    played.clear()
+    mod.main()
+    assert played == []
+    assert issues == ["2026-Q3 Season", "2026-Q4 Season"]
+
+
 def test_run_pools_stores_results(tmp_path, monkeypatch):
     """run_pools() stores per-pool win dicts in tournament_state.pool_results."""
     mod = _load()

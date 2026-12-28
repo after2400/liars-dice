@@ -1,6 +1,21 @@
 # CHANGELOG
 
 
+## v3.0.7 (2026-12-28)
+
+### 🐞 Bug Fixes
+
+- **scripts**: Play a real tournament every quarter
+  ([#224](https://github.com/after2400/liars-dice/pull/224),
+  [`abb2f47`](https://github.com/after2400/liars-dice/commit/abb2f478f1fbe31ae1694c12511c9d2af7754d52))
+
+reset_season.py tracks its progress in tournament_state so a failed run can resume, but nothing cleared that state when the quarter changed. The Q4 2026 reset therefore found Q3's pool_results and issue_created, skipped both steps, and re-applied July's placements without playing a game.
+
+Starting a new quarter now replaces tournament_state instead of updating it.
+
+Pools were also seeded after tier_stats had been zeroed, which left the order within each tier to the file order. The seeding order is now recorded before the reset, as the simulator already did.
+
+
 ## v3.0.6 (2026-12-28)
 
 ### 🐞 Bug Fixes
