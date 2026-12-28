@@ -390,7 +390,7 @@ def _check_algo_signature(node: ast.FunctionDef, errors: list[str]) -> None:
         errors.append("algo() must not declare keyword-only arguments")
 
 
-def _ast_errors(source: str, stem: str) -> list[str]:
+def _ast_errors(source: str | bytes, stem: str) -> list[str]:
     errors: list[str] = []
 
     try:
@@ -493,7 +493,7 @@ def _ast_errors(source: str, stem: str) -> list[str]:
 # --- runtime phase (only reached after AST phase passes) ---
 
 
-def _find_class_name(source: str, stem: str) -> str | None:
+def _find_class_name(source: str | bytes, stem: str) -> str | None:
     """Re-parse (pure syntax, no execution) to recover the exact-case class name.
 
     Phase 1 (_ast_errors) already confirmed a matching class with an algo
@@ -579,7 +579,9 @@ def validate(player_file: str) -> None:
         sys.exit(1)
 
     stem = path.stem
-    source = path.read_text()
+    # Bytes, not text: ast.parse then honours a declared encoding, so the checks
+    # see the same source Python will run.
+    source = path.read_bytes()
 
     ast_errs = _ast_errors(source, stem)
     if ast_errs:

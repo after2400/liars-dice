@@ -689,6 +689,36 @@ def test_real_player_passes_ast_phase(player_file):
     assert _ast_errors(player_file.read_text(), player_file.stem) == []
 
 
+# --- declared source encodings ---
+
+
+def _latin1_bot(name: bytes) -> bytes:
+    return (
+        b"# coding: latin-1\nclass Encoded:\n    name = '" + name + b"'\n"
+        b"    def algo(self, ctx):\n        return None\n"
+    )
+
+
+def test_declared_encoding_is_accepted(tmp_path):
+    f = tmp_path / "encoded.py"
+    f.write_bytes(_latin1_bot("Zo\u00eb".encode("latin-1")))
+    result = _run(f)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_phase_1_checks_the_source_as_python_decodes_it(tmp_path, monkeypatch, capsys):
+    """These bytes are 13 characters as UTF-8 but 26, over the name limit, as declared."""
+    monkeypatch.setattr(
+        validate_module, "_runtime_errors", lambda *_: pytest.fail("reached Phase 2")
+    )
+    f = tmp_path / "encoded.py"
+    f.write_bytes(_latin1_bot(("\u00e9" * 13).encode("utf-8")))
+    with pytest.raises(SystemExit) as exit_info:
+        validate_module.validate(str(f))
+    assert exit_info.value.code == 1
+    assert "exceeds" in capsys.readouterr().out
+
+
 # --- read_player_metadata ---
 
 
