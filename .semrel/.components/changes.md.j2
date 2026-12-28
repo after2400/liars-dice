@@ -116,9 +116,9 @@ EXAMPLE:
 %}{%    set _ = apply_alphabetical_ordering_by_descriptions(ns)
 %}{#
 #}{%    set commit_descriptions = []
-%}{#    Skip release commits: PSR's exclude_commit_patterns keeps any commit
-        that bumps the version, and chore is a patch tag. Here commit.type
-        is the section name ("chores"), not the raw tag.
+%}{#    Skip release commits. PSR already excludes those matching its current
+        commit_message, but v0.9.1 predates the "[skip ci]" suffix and slips
+        through. Here commit.type is the section name ("chores"), not the raw tag.
 #}{%    for commit in ns.commits if commit.scope != "security"
           and not (commit.type == "chores" and commit.scope == "release")
 %}{#      # Reference links + any extra description lines (squash commit bodies)
