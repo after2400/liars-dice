@@ -1,6 +1,25 @@
 # CHANGELOG
 
 
+## v3.0.9 (2026-12-29)
+
+### 🛡️ Security
+
+- **security** · fix: Harden how players are run, registered and merged
+  ([#226](https://github.com/after2400/liars-dice/pull/226),
+  [`37a8128`](https://github.com/after2400/liars-dice/commit/37a8128329d973bf40a5e1a9c96d69005ad028d1))
+
+Prepares the league for the January 4 tournament.
+
+Seasons: games are played in one job and saved by another. Only the second holds credentials, and it never runs a player. A season can be rehearsed on GitHub without saving or posting anything.
+
+Players: each player's process has tighter limits on files, processes, network, threads, memory and time. The validator covers more, and only registered players play in the league tiers.
+
+Player PRs: contributors' PRs wait for a maintainer's review. PRs from accounts listed in the AUTO_MERGE_USERS repository variable merge once checks pass.
+
+CI: the engine's tests run on every PR, actions are pinned to exact commits, and branch names say which version bump they are meant to cause.
+
+
 ## v3.0.8 (2026-12-29)
 
 ### 🛡️ Security
