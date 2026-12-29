@@ -32,6 +32,21 @@
 - `register_player.py` — registers a new player bot into `leaderboard.yaml`
 - `game/simulation/quarter.py` — simulate a full quarter locally (`uv run python -m game.simulation.quarter`)
 
+## Setup
+
+**Run `just develop` once after cloning, forks included, before the first commit.** It installs the dependencies and the pre-commit hooks, which check formatting and commit messages the same way CI does. This applies to player PRs too.
+
+If a hook reformats a file, the commit is stopped: `git add` the file and commit again. Don't skip the hooks with `--no-verify`.
+
+If the hooks can't be installed (in a sandbox without network access, say), do their work by hand before every commit:
+
+```bash
+uv run ruff format .
+uv run ruff check .
+```
+
+and keep the commit message to the rules under [Commits](#commits).
+
 ## Python execution
 
 **Always use `uv run python` — never bare `python3` or `python`.**
@@ -152,6 +167,7 @@ Rename a branch that a tool named otherwise (e.g. `claude/…`) before opening i
 Before writing a commit message, check:
 
 - **`.commitlintrc.mjs`** — enforced `type-enum` and `scope-enum`. Types like `player` and `doh` are custom to this project. Scopes are optional but must be from the list when used.
+- **Line length** — no line of the message may be longer than 100 characters, in the body too. Wrap longer text.
 - **`pyproject.toml` `[tool.semantic_release.commit_parser_options]`** — `minor_tags` and `patch_tags` control what bumps the version. `feat` → minor, `fix`/`perf` → patch. Everything else (`docs`, `chore`, `ci`, `player`, `doh`, etc.) does not bump.
 
 ## PR and commit attribution

@@ -1,18 +1,19 @@
 # Contributing
 
-**Looking to submit a player bot?** See the **[Wiki](https://github.com/after2400/liars-dice/wiki)** — rules, player API, and how to join.
+**Looking to submit a player bot?** Do the setup below, then see the **[Wiki](https://github.com/after2400/liars-dice/wiki)** — rules, player API, and how to join.
 
-This file covers local dev setup for working on the engine itself.
+The setup is for everyone, on forks too. Most of the rest is about working on the engine itself.
 
 ---
 
-## Requirements
+## Setup
 
 - [uv](https://docs.astral.sh/uv/) — Python package manager; also manages the Python version
 - [just](https://just.systems/) — task runner (`brew install just` / `cargo install just` / [other](https://just.systems/man/en/packages.html))
 - [Node.js](https://nodejs.org/) 18+ — required for the commitlint pre-commit hook
+- [Prettier](https://prettier.io/) — only for changes to Markdown, YAML or JSON files (`npm install -g prettier`)
 
-Run `just develop` once after cloning to install remaining tools and activate pre-commit hooks.
+Run `just develop` once after cloning, before your first commit. It installs the remaining tools and activates the pre-commit hooks, which check formatting and commit messages the same way CI does.
 
 ---
 

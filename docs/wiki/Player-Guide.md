@@ -8,6 +8,16 @@ Everything you need to write a bot and compete in the league.
 
 If you don't have write access to the repo, fork it first: click **Fork** on GitHub, clone your fork, add your player file, then open a PR targeting `after2400/liars-dice:main`.
 
+**Set up once after cloning**, before your first commit. This needs [`uv`](https://docs.astral.sh/uv/), [`just`](https://just.systems/) and [Node.js](https://nodejs.org/) 18+:
+
+```bash
+just develop
+```
+
+It installs hooks that check your formatting and commit messages as you commit, so you don't find out from a failed check on your PR. If a hook reformats your file, `git add` it and commit again. If you can't install the hooks, [check by hand](#testing-locally).
+
+**Commit messages** start with `player:`, e.g. `player: add Fred`. No line may be longer than 100 characters.
+
 Open a PR that adds a single `.py` file to `players/`. The file must:
 
 1. Be named after the class it contains — `fred.py` must define `class Fred`
@@ -149,6 +159,13 @@ uv run python -m game.validate players/fred.py
 ```
 
 Exits 0 if clean; exits 1 with an error message otherwise. The same check runs in CI when you open a PR.
+
+**Format and lint** — CI checks this too. The hooks from `just develop` do it for you on every commit; without them, run:
+
+```bash
+uv run ruff format players/fred.py
+uv run ruff check players/fred.py
+```
 
 ### Simulating a season
 
