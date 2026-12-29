@@ -58,8 +58,8 @@ _READMODEL_BASE_BYTES = 256 * 1024
 
 
 # Playing time per player per series. The per-turn timeout alone would let one slow
-# player stretch a season run past the workflow's time limit. About 8x what the slowest
-# registered player needs (38s for 1000 games, measured December 2026).
+# player stretch a season run past the workflow's time limit. About 6x what the slowest
+# registered player needs (47s for 1000 games in PRM, measured December 2026).
 _MIN_BUDGET_S = 60.0
 _BUDGET_PER_GAME_S = 0.3
 

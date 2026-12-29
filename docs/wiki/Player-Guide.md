@@ -88,7 +88,7 @@ Returning an invalid bid (doesn't raise the prior bet, or bids 1s after a non-1 
 Your player runs in its own process, on its own. It can think and remember, but not reach anything outside:
 
 - **Per turn:** 5 seconds. A turn that takes longer, or that raises an exception, costs a die.
-- **Per series:** 0.3 seconds per game on average, and at least 60 seconds in total — 300 seconds for a 1000-game run. A player that uses it up sits out the rest of the series and loses its remaining turns. The slowest player in the league needs about 40 seconds.
+- **Per series:** 0.3 seconds per game on average, and at least 60 seconds in total — 300 seconds for a 1000-game run. A player that uses it up sits out the rest of the series and loses its remaining turns. The slowest player in the league needs less than 50 seconds.
 - **Memory:** 1 GB.
 - **Files, threads and other processes' data:** not available. Trying costs a die.
 - **Starting processes or using the network:** your player is expelled from the league and its file is deleted.
