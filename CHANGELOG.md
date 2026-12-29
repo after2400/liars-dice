@@ -1,6 +1,28 @@
 # CHANGELOG
 
 
+## v3.0.11 (2026-12-29)
+
+### 🐞 Bug Fixes
+
+- **workflows**: Play a missed season or tournament with the next run
+  ([#230](https://github.com/after2400/liars-dice/pull/230),
+  [`c416dde`](https://github.com/after2400/liars-dice/commit/c416dde54427bafbdafa5451d640f315b90004e5))
+
+GitHub starts the daily season run hours late, at times after midnight UTC, and drops some. `guard` went by the weekday on which a run starts, so a late or dropped Monday run skipped that week's season, or the quarterly tournament until the next quarter.
+
+`guard` now goes by what was played:
+
+- The first run of a new quarter, from its first Monday on, plays the tournament.
+- If no run has succeeded since Monday 9am UTC, the scheduled run plays Monday's season.
+
+A tournament in which a pool ends without a result is no longer recorded as played. The run fails and saves nothing, so the next one plays it again. A pool with two rule breakers is played again without them.
+
+A re-run of an old failed run stops before it posts anything, if the leaderboard has changed since its games were played.
+
+Also fixes a test that failed about 1 run in 100 by chance.
+
+
 ## v3.0.10 (2026-12-29)
 
 ### 🐞 Bug Fixes
