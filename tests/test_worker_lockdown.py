@@ -30,7 +30,7 @@ def _config(tmp_path, body: str, name: str = "probe", readmodel_name=None) -> Wo
 def _reported(tmp_path, attempt: str) -> str:
     """Run `attempt` while the player is constructed; return "worked" or the exception's name."""
     body = f"""
-import os, sys, mmap, socket, threading, ctypes, tempfile, gc
+import os, sys, mmap, socket, threading, tempfile, gc
 class Probe:
     def __init__(self):
         try:
@@ -58,6 +58,7 @@ class Probe:
         "open('/proc/self/environ', 'rb')",
         "os.listdir('/')",
         "threading.Thread(target=print).start()",
+        "__import__('_thread').start_new_thread(print, ())",
         "mmap.mmap(-1, 10)",
         "gc.get_objects()",
         "sys.settrace(None)",
@@ -199,6 +200,7 @@ def test_malformed_result_is_refused(data):
 # --- the shared read-model ---
 
 
+@pytest.mark.skipif(os.uname().sysname != "Linux", reason="macOS can't change it")
 def test_shared_block_is_read_only_for_everyone_but_its_writer():
     writer = ReadModelWriter(size_bytes=1 << 20)
     try:

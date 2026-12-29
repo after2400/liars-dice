@@ -14,6 +14,7 @@ and a real exploit (`players/malignant.py`) reached the writable handle behind o
 by reflection and corrupted the outcome-data region for every other player.
   - The writer takes away write permission on the block right after creating it. Its
     own handle, already open, keeps working; nobody can open another for writing.
+    (Linux only: macOS refuses to change it.)
   - `ReadModelReader` opens the block read-only and maps it `PROT_READ`. The process
     never holds a writable handle, and a mapping made from a read-only descriptor
     can't be made writable afterwards.
@@ -87,6 +88,7 @@ or locking, not just two buffers.
 from __future__ import annotations
 
 import _posixshmem
+import contextlib
 import marshal
 import mmap
 import os
@@ -211,7 +213,10 @@ class ReadModelWriter:
         self._shm = shared_memory.SharedMemory(create=True, size=size_bytes)
         # We already hold it open for writing. Nobody can open it for writing again:
         # the workers run as this same user, and only ever need to read.
-        os.fchmod(self._shm._fd, 0o400)  # noqa: SLF001 — see ReadModelReader
+        # macOS can't do this to shared memory; there, the reader's own read-only
+        # handle and the worker's guard have to do.
+        with contextlib.suppress(OSError):
+            os.fchmod(self._shm._fd, 0o400)
         # Pin the LOGICAL size_bytes into the header (not self._shm.size, which the
         # OS may round up to a page boundary) so the reader recomputes the exact
         # same region layout from it. stats_active/stats_len0/stats_len1 all start

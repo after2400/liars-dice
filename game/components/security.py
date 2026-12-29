@@ -202,5 +202,26 @@ def lock_down(readable_files: Iterable[str]) -> list[str]:
         elif event in blocked_events or event.startswith(blocked_prefixes):
             raise BlockedAccess(f"Players may not use {event}")
 
+    _remove_threads()
     sys.addaudithook(guard)
     return violations
+
+
+def _remove_threads() -> None:
+    """Make starting a thread fail. Python 3.11 doesn't report it to audit hooks."""
+    import _thread
+    import threading
+
+    def refuse(*args, **kwargs):
+        raise BlockedAccess("Players may not start threads")
+
+    for module in (_thread, threading):
+        for name in (
+            "start_new",
+            "start_new_thread",
+            "start_joinable_thread",
+            "_start_new_thread",
+            "_start_joinable_thread",
+        ):
+            if hasattr(module, name):
+                setattr(module, name, refuse)

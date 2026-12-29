@@ -62,13 +62,17 @@ def _build_context(turn, reader=None):
 
 
 def _limit_resources() -> None:
-    """Cap this worker's memory. Best effort: not every platform supports it."""
+    """Cap this worker's memory and keep it to one process and thread.
+
+    Best effort: not every platform supports it, and root ignores RLIMIT_NPROC.
+    """
     try:
         import resource
 
         # Private memory, so the shared read-model block doesn't count towards it.
         resource.setrlimit(resource.RLIMIT_DATA, (_MAX_MEMORY_BYTES, _MAX_MEMORY_BYTES))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
     except (ImportError, AttributeError, ValueError, OSError):
         pass
 
