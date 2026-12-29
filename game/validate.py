@@ -15,6 +15,7 @@ Exits 0 on success, 1 on any failure.
 import ast
 import re
 import sys
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +41,11 @@ _PROBE_SEED = b"\x00" * 32
 
 MAX_NAME_LEN = 25
 
+# Display names are shown as they are in the README, issue comments and the TUI, so
+# they may not hold anything that Markdown, HTML or GitHub gives a meaning to.
+_NAME_PUNCTUATION = frozenset(" ',.!?&+-_")
+_NAME_CATEGORIES = frozenset({"L", "M", "N", "So"})  # letters, accents, digits, emoji
+
 
 # --- display-name rules (imported by registration and rename scripts) ---
 
@@ -55,6 +61,21 @@ def validate_display_name(name: str) -> str | None:
         return f"name '{name}' exceeds {MAX_NAME_LEN} characters"
     if "(" in name or ")" in name:
         return "name may not contain parentheses (reserved for username suffix)"
+    if not name or name != name.strip():
+        return "name may not be empty, or start or end with a space"
+    for char in name:
+        category = unicodedata.category(char)
+        if (
+            char not in _NAME_PUNCTUATION
+            and category not in _NAME_CATEGORIES
+            and category[0] not in _NAME_CATEGORIES
+        ):
+            return (
+                f"name may not contain {char!a} — use letters, digits, spaces, emoji"
+                " or any of ' , . ! ? & + - _"
+            )
+    if "www." in name.lower():
+        return "name may not be a web address"
     return None
 
 
@@ -195,6 +216,27 @@ _BLOCKED_BUILTINS: frozenset[str] = (
     | _BLOCKED_MODULE_GLOBALS
 )
 
+# Special names a player may neither define nor use. Python and the stdlib act on
+# them behind the scenes: to copy or pickle an object, or to match it by position.
+_BLOCKED_METHODS: frozenset[str] = frozenset(
+    {
+        "__copy__",
+        "__deepcopy__",
+        "__getinitargs__",
+        "__getnewargs__",
+        "__getnewargs_ex__",
+        "__getstate__",
+        "__match_args__",
+        "__reduce__",
+        "__reduce_ex__",
+        "__setstate__",
+    }
+)
+
+# Builtins that take an attribute's name as a string. Allowed only where that name can
+# be read from the file, see _is_checkable_lookup.
+_LOOKUP_BUILTINS: frozenset[str] = frozenset({"delattr", "getattr", "setattr"})
+
 # Attribute names that expose interpreter internals — blocked anywhere in the
 # file (as attribute access, as a call, or as a name imported from a module).
 # Escape classes:
@@ -213,70 +255,84 @@ _BLOCKED_BUILTINS: frozenset[str] = (
 #      string, or list every class in the process, bypassing the names above.
 #   4. Stdlib helpers that evaluate strings or raw bytecode, or that read or
 #      write another module's namespace.
+#   5. String templates and stdlib helpers that look attributes up themselves, so
+#      the name never appears as an attribute in the file.
+#   6. The methods Python calls to copy or pickle an object. See _BLOCKED_METHODS.
 # This is a denylist and cannot be exhaustive. It narrows what a player can reach;
 # it is not a security boundary.
-_BLOCKED_ATTRS: frozenset[str] = _BLOCKED_MODULE_GLOBALS | frozenset(
-    {
-        # frame / traceback / generator-coroutine frame introspection
-        "f_back",
-        "f_locals",
-        "f_globals",
-        "f_code",
-        "f_builtins",
-        "gi_frame",
-        "cr_frame",
-        "ag_frame",
-        "tb_frame",
-        "tb_next",
-        "__traceback__",
-        "_getframe",
-        # function / class internals that reach module globals or code objects
-        "__globals__",
-        "__code__",
-        "__closure__",
-        "gi_code",
-        "cr_code",
-        "ag_code",
-        # pivots into re-exported dangerous stdlib modules (e.g. logging.os)
-        "os",
-        "sys",
-        "subprocess",
-        "socket",
-        "importlib",
-        "builtins",
-        "traceback",
-        "ctypes",
-        "marshal",
-        "runpy",
-        "pty",
-        "_lazy_annotationlib",
-        "_os",
-        "_sys",
-        "_thread",
-        "annotationlib",
-        "bltns",
-        "inspect",
-        "io",
-        "threading",
-        # indirect lookup
-        "__dict__",
-        "__getattribute__",
-        "__self__",
-        "__subclasses__",
-        "attrgetter",
-        "methodcaller",
-        # evaluate strings / bytecode, or touch another module's namespace
-        "CodeType",
-        "ForwardRef",
-        "_FuncBuilder",
-        "_convert_",
-        "_create_fn",
-        "evaluate_forward_ref",
-        "get_type_hints",
-        "global_enum",
-        "singledispatch",
-        "singledispatchmethod",
-    }
+_BLOCKED_ATTRS: frozenset[str] = (
+    _BLOCKED_MODULE_GLOBALS
+    | _BLOCKED_METHODS
+    | frozenset(
+        {
+            # frame / traceback / generator-coroutine frame introspection
+            "f_back",
+            "f_locals",
+            "f_globals",
+            "f_code",
+            "f_builtins",
+            "gi_frame",
+            "cr_frame",
+            "ag_frame",
+            "tb_frame",
+            "tb_next",
+            "__traceback__",
+            "_getframe",
+            # function / class internals that reach module globals or code objects
+            "__globals__",
+            "__code__",
+            "__closure__",
+            "gi_code",
+            "cr_code",
+            "ag_code",
+            # pivots into re-exported dangerous stdlib modules (e.g. logging.os)
+            "os",
+            "sys",
+            "subprocess",
+            "socket",
+            "importlib",
+            "builtins",
+            "traceback",
+            "ctypes",
+            "marshal",
+            "runpy",
+            "pty",
+            "_lazy_annotationlib",
+            "_os",
+            "_sys",
+            "_thread",
+            "annotationlib",
+            "bltns",
+            "inspect",
+            "io",
+            "threading",
+            # indirect lookup
+            "__dict__",
+            "__getattribute__",
+            "__self__",
+            "__subclasses__",
+            "attrgetter",
+            "methodcaller",
+            # evaluate strings / bytecode, or touch another module's namespace
+            "CodeType",
+            "ForwardRef",
+            "_FuncBuilder",
+            "_convert_",
+            "_create_fn",
+            "evaluate_forward_ref",
+            "get_type_hints",
+            "global_enum",
+            "singledispatch",
+            "singledispatchmethod",
+            # look attributes up by themselves
+            "WRAPPER_ASSIGNMENTS",
+            "WRAPPER_UPDATES",
+            "format",
+            "format_map",
+            "update_wrapper",
+            "wraps",
+        }
+    )
 )
 
 _BLOCKED_NAMES: frozenset[str] = _BLOCKED_ATTRS | _BLOCKED_BUILTINS
@@ -296,8 +352,8 @@ def _imported_name_allowed(module: str, name: str) -> bool:
     return not name.startswith("_") and name not in _BLOCKED_NAMES | _BLOCKED_IMPORT_NAMES
 
 
-def _is_checkable_getattr(call: ast.Call) -> bool:
-    """Whether a getattr() call names its attribute with a string literal.
+def _is_checkable_lookup(call: ast.Call) -> bool:
+    """Whether a getattr/setattr/delattr call names its attribute with a string literal.
 
     Only then can the name be held to the same rule as `obj.name`.
     """
@@ -306,6 +362,37 @@ def _is_checkable_getattr(call: ast.Call) -> bool:
         and isinstance(call.args[1], ast.Constant)
         and isinstance(call.args[1].value, str)
     )
+
+
+def _class_body_imports(tree: ast.Module) -> set[ast.stmt]:
+    """`import X` statements whose name becomes an attribute of a class."""
+    found: set[ast.stmt] = set()
+    pending = [stmt for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for stmt in n.body]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.Import):
+            found.add(node)
+        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pending.extend(ast.iter_child_nodes(node))
+    return found
+
+
+def _root_name(node: ast.expr) -> str | None:
+    """The variable that an attribute or item access starts from: `a` in `a.b[0].c`."""
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _defined_names(node: ast.AST) -> list[str]:
+    """The names this node itself binds, if it is a definition, assignment or import."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return [node.id]
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return [alias.asname or alias.name for alias in node.names]
+    return []
 
 
 _V2_ALGO_ARGS = ("self", "ctx")
@@ -421,14 +508,29 @@ def _ast_errors(source: str | bytes, stem: str) -> list[str]:
     # so a bot cannot smuggle violations inside a method body.
     # ast.walk is breadth-first, so a parent can approve a Name before it is visited.
     approved_names: set[ast.Name] = set()
-    logging_names = {
-        alias.asname or alias.name
-        for node in tree.body
+    # Names bound to a whole module, and names imported from one. Player code shares
+    # both with the engine code running in its worker, so it may use but not change them.
+    module_names = {
+        alias.asname or alias.name: alias.name
+        for node in ast.walk(tree)
         if isinstance(node, ast.Import)
         for alias in node.names
-        if alias.name == "logging"
     }
+    imported_names = module_names.keys() | {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    class_body_imports = _class_body_imports(tree)
     for node in ast.walk(tree):
+        for name in _defined_names(node):
+            if name in _BLOCKED_METHODS:
+                errors.append(f"Line {node.lineno}: defining '{name}' is not allowed")
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and not isinstance(node.ctx, ast.Load):
+            if (root := _root_name(node)) in imported_names:
+                errors.append(f"Line {node.lineno}: changing imported '{root}' is not allowed")
+
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if not _import_allowed(alias.name):
@@ -440,9 +542,14 @@ def _ast_errors(source: str | bytes, stem: str) -> list[str]:
                         f"Line {node.lineno}: import '{alias.name}' is not allowed"
                         f" — use 'from {alias.name} import ...'"
                     )
+                elif node in class_body_imports:
+                    # It would become an attribute of the class, which the rule on
+                    # using a module could not follow.
+                    errors.append(
+                        f"Line {node.lineno}: import '{alias.name}' is not allowed in a"
+                        " class body — import it at the top of the file"
+                    )
                 elif alias.name == "logging" and node not in tree.body:
-                    # In a class body it would become an attribute of the class,
-                    # which the rule on using the module could not follow.
                     errors.append(
                         f"Line {node.lineno}: import 'logging' is not allowed here"
                         " — import it at the top of the file"
@@ -463,33 +570,43 @@ def _ast_errors(source: str | bytes, stem: str) -> list[str]:
             if isinstance(func, ast.Attribute) and func.attr in _BLOCKED_BUILTINS:
                 errors.append(f"Line {node.lineno}: call to '{func.attr}' is not allowed")
             elif (
-                isinstance(func, ast.Name) and func.id == "getattr" and _is_checkable_getattr(node)
+                isinstance(func, ast.Name)
+                and func.id in _LOOKUP_BUILTINS
+                and _is_checkable_lookup(node)
             ):
                 approved_names.add(func)
                 attr = node.args[1].value
                 if attr in _BLOCKED_NAMES:
                     errors.append(f"Line {node.lineno}: access to '{attr}' is not allowed")
+                if func.id != "getattr" and (root := _root_name(node.args[0])) in imported_names:
+                    errors.append(f"Line {node.lineno}: changing imported '{root}' is not allowed")
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             if node.id in _BLOCKED_BUILTINS:
                 errors.append(f"Line {node.lineno}: use of '{node.id}' is not allowed")
-            elif node.id in logging_names and node not in approved_names:
+            elif node.id in module_names and node not in approved_names:
                 errors.append(
-                    f"Line {node.lineno}: use of the 'logging' module is not allowed"
-                    f" except as '{node.id}.<name>'"
+                    f"Line {node.lineno}: use of the '{module_names[node.id]}' module is not"
+                    f" allowed except as '{node.id}.<name>'"
                 )
-            elif node.id == "getattr" and node not in approved_names:
+            elif node.id in _LOOKUP_BUILTINS and node not in approved_names:
                 errors.append(
-                    f"Line {node.lineno}: use of 'getattr' is not allowed unless called"
+                    f"Line {node.lineno}: use of '{node.id}' is not allowed unless called"
                     " directly with a string literal as the attribute name"
                 )
         elif isinstance(node, ast.Attribute):
-            if isinstance(node.value, ast.Name) and node.value.id in logging_names:
+            module = None
+            if isinstance(node.value, ast.Name):
+                module = module_names.get(node.value.id)
+            if module is not None:
                 approved_names.add(node.value)
+            if module == "logging":
                 if node.attr not in _ALLOWED_LOGGING_NAMES:
                     errors.append(
                         f"Line {node.lineno}: access to 'logging.{node.attr}' is not allowed"
                         f" — only {', '.join(sorted(_ALLOWED_LOGGING_NAMES))}"
                     )
+            elif node.attr in ("format", "format_map"):
+                errors.append(f"Line {node.lineno}: '{node.attr}' is not allowed — use an f-string")
             elif node.attr in _BLOCKED_ATTRS:
                 errors.append(f"Line {node.lineno}: access to '{node.attr}' is not allowed")
         elif isinstance(node, ast.MatchClass):
@@ -549,7 +666,7 @@ def _runtime_errors(
 ) -> list[str]:
     """Instantiate the candidate and run one probe algo() turn inside an
     isolated worker process (WorkerPool/worker_main -- already scrubs env,
-    chdirs to an ephemeral dir, and applies enforce() before import).
+    chdirs to an ephemeral dir, and locks itself down before loading the file).
 
     This replaces the old in-process importlib.exec_module + player_class()
     + SIGALRM-guarded instantiation: that ran untrusted __init__ code (and,
@@ -572,9 +689,13 @@ def _runtime_errors(
     )
     with WorkerPool([cfg], timeout_s=timeout_s) as pool:
         result = pool.call(0, _PROBE_TURN)
-        ready_info = pool.workers[0].ready_info
+        worker = pool.workers[0]
+        ready_info, violation = worker.ready_info, worker.violation
 
-    if result is protocol.WORKER_ERROR:
+    if result is protocol.VIOLATION:
+        detail = f" ({violation})" if violation else ""
+        return [f"Player attempted a forbidden operation{detail}"]
+    if result is protocol.WORKER_ERROR or ready_info is None:
         return [
             "Player crashed or timed out during isolated instantiation or probe call"
             " — see traceback above"
