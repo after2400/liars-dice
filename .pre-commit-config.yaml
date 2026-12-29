@@ -15,7 +15,8 @@ repos:
     hooks:
       - id: commitlint
         stages: [commit-msg]
-        additional_dependencies: ["@commitlint/config-conventional"]
+        # Has to match the major version of commitlint that this hook installs, or most rules are skipped
+        additional_dependencies: ["@commitlint/config-conventional@18.6.3"]
 
   - repo: local
     hooks:
