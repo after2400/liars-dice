@@ -127,26 +127,29 @@ _ALLOWED_GAME_MODULES: dict[str, frozenset[str]] = {
     "game.components.stats": frozenset({"GameStats"}),
 }
 
-# Names a whitelisted stdlib module would hand over via `from X import name`
-# although they are modules outside the whitelist: submodules (importing one
-# this way loads it, so it is the dotted form in disguise) and re-exports.
-# Import-only: unlike _BLOCKED_ATTRS these are not refused as attribute names.
-# The submodules are never loaded unless imported, nothing dangerous is reachable
-# through the rest, and bots may reasonably use e.g. `self.config`.
-_BLOCKED_IMPORT_NAMES: frozenset[str] = frozenset(
+# The only names players may use from `logging`, by import or as `logging.<name>`.
+# Enough to get a logger and use it. The rest of the module opens files, exposes
+# streams or, like logging.info(), installs a handler that does.
+_ALLOWED_LOGGING_NAMES: frozenset[str] = frozenset(
     {
-        "atexit",
-        "config",
-        "contextlib",
-        "copyreg",
-        "handlers",
-        "keyword",
-        "re",
-        "stdlib_re",
-        "time",
-        "warnings",
-        "weakref",
+        "CRITICAL",
+        "DEBUG",
+        "ERROR",
+        "INFO",
+        "NOTSET",
+        "WARNING",
+        "Logger",
+        "NullHandler",
+        "getLogger",
     }
+)
+
+# Names a whitelisted stdlib module would hand over via `from X import name`
+# although they are modules outside the whitelist. Import-only: unlike
+# _BLOCKED_ATTRS these are not refused as attribute names, because nothing
+# dangerous is reachable through them and bots may reasonably use e.g. `self.re`.
+_BLOCKED_IMPORT_NAMES: frozenset[str] = frozenset(
+    {"contextlib", "copyreg", "keyword", "re", "stdlib_re", "warnings"}
 )
 
 
@@ -210,8 +213,8 @@ _BLOCKED_BUILTINS: frozenset[str] = (
 #      string, or list every class in the process, bypassing the names above.
 #   4. Stdlib helpers that evaluate strings or raw bytecode, or that read or
 #      write another module's namespace.
-# This is a denylist and cannot be exhaustive; the isolated worker process
-# (game/components/isolation) is the boundary, this only narrows what reaches it.
+# This is a denylist and cannot be exhaustive. It narrows what a player can reach;
+# it is not a security boundary.
 _BLOCKED_ATTRS: frozenset[str] = _BLOCKED_MODULE_GLOBALS | frozenset(
     {
         # frame / traceback / generator-coroutine frame introspection
@@ -288,6 +291,8 @@ def _imported_name_allowed(module: str, name: str) -> bool:
         return False  # binds names this check would never see
     if module in _ALLOWED_GAME_MODULES:
         return name in _ALLOWED_GAME_MODULES[module]
+    if module == "logging":
+        return name in _ALLOWED_LOGGING_NAMES
     return not name.startswith("_") and name not in _BLOCKED_NAMES | _BLOCKED_IMPORT_NAMES
 
 
@@ -414,7 +419,15 @@ def _ast_errors(source: str | bytes, stem: str) -> list[str]:
 
     # Import whitelist and blocked names — both checked everywhere in the file
     # so a bot cannot smuggle violations inside a method body.
-    checked_getattrs: set[ast.Name] = set()
+    # ast.walk is breadth-first, so a parent can approve a Name before it is visited.
+    approved_names: set[ast.Name] = set()
+    logging_names = {
+        alias.asname or alias.name
+        for node in tree.body
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "logging"
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -426,6 +439,13 @@ def _ast_errors(source: str | bytes, stem: str) -> list[str]:
                     errors.append(
                         f"Line {node.lineno}: import '{alias.name}' is not allowed"
                         f" — use 'from {alias.name} import ...'"
+                    )
+                elif alias.name == "logging" and node not in tree.body:
+                    # In a class body it would become an attribute of the class,
+                    # which the rule on using the module could not follow.
+                    errors.append(
+                        f"Line {node.lineno}: import 'logging' is not allowed here"
+                        " — import it at the top of the file"
                     )
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
@@ -445,21 +465,32 @@ def _ast_errors(source: str | bytes, stem: str) -> list[str]:
             elif (
                 isinstance(func, ast.Name) and func.id == "getattr" and _is_checkable_getattr(node)
             ):
-                # ast.walk is breadth-first: the Name below is visited after this.
-                checked_getattrs.add(func)
+                approved_names.add(func)
                 attr = node.args[1].value
                 if attr in _BLOCKED_NAMES:
                     errors.append(f"Line {node.lineno}: access to '{attr}' is not allowed")
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             if node.id in _BLOCKED_BUILTINS:
                 errors.append(f"Line {node.lineno}: use of '{node.id}' is not allowed")
-            elif node.id == "getattr" and node not in checked_getattrs:
+            elif node.id in logging_names and node not in approved_names:
+                errors.append(
+                    f"Line {node.lineno}: use of the 'logging' module is not allowed"
+                    f" except as '{node.id}.<name>'"
+                )
+            elif node.id == "getattr" and node not in approved_names:
                 errors.append(
                     f"Line {node.lineno}: use of 'getattr' is not allowed unless called"
                     " directly with a string literal as the attribute name"
                 )
         elif isinstance(node, ast.Attribute):
-            if node.attr in _BLOCKED_ATTRS:
+            if isinstance(node.value, ast.Name) and node.value.id in logging_names:
+                approved_names.add(node.value)
+                if node.attr not in _ALLOWED_LOGGING_NAMES:
+                    errors.append(
+                        f"Line {node.lineno}: access to 'logging.{node.attr}' is not allowed"
+                        f" — only {', '.join(sorted(_ALLOWED_LOGGING_NAMES))}"
+                    )
+            elif node.attr in _BLOCKED_ATTRS:
                 errors.append(f"Line {node.lineno}: access to '{node.attr}' is not allowed")
         elif isinstance(node, ast.MatchClass):
             # `case C(attr=x)` reads `.attr` without an ast.Attribute node.

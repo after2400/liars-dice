@@ -527,6 +527,11 @@ def _errors_for(prelude: str = "", body: str = "return None") -> list[str]:
         "from logging import config",
         "from logging import handlers",
         "from logging import handlers as h",
+        # logging offers only what it takes to get a logger and use it
+        "from logging import FileHandler",
+        "from logging import StreamHandler as S",
+        "from logging import basicConfig",
+        "from logging import info",
         # private helpers and names that evaluate code or look up by string
         "from random import _urandom",
         "from operator import attrgetter",
@@ -559,7 +564,7 @@ def test_blocked_import_forms(statement):
         "from collections import Counter, abc, defaultdict",
         "from dataclasses import dataclass, field",
         "from functools import lru_cache",
-        "from logging import getLogger",
+        "from logging import DEBUG, Logger, NullHandler, getLogger",
         "from math import comb as os",  # only the source name matters
         "from operator import itemgetter",
         "from random import Random",
@@ -607,6 +612,50 @@ def test_blocked_indirect_access(expression):
     assert all("not allowed" in e for e in errors)
 
 
+@pytest.mark.parametrize("module", ["logging", "log"])
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "{}.FileHandler",
+        "{}.StreamHandler()",
+        "{}.basicConfig()",
+        "{}.lastResort",
+        "{}.root",
+        "{}.info('x')",  # installs a handler on first use
+        # the module may not be passed around, where its use can't be followed
+        "{}",
+        "[{}]",
+        "getattr({}, 'getLogger')",
+        "(lambda m={}: m)()",
+    ],
+)
+def test_blocked_logging_use(module, expression):
+    prelude = "import logging" if module == "logging" else f"import logging as {module}"
+    errors = _errors_for(prelude=prelude, body=f"return {expression.format(module)}")
+    assert errors
+    assert all("not allowed" in e for e in errors)
+
+
+def test_ordinary_logging_use_is_allowed():
+    prelude = (
+        "import logging\n"
+        "logger = logging.getLogger(__name__)\n"
+        "def setup() -> logging.Logger:\n"
+        "    quiet = logging.getLogger('quiet')\n"
+        "    quiet.setLevel(logging.DEBUG)\n"
+        "    quiet.addHandler(logging.NullHandler())\n"
+        "    return quiet\n"
+    )
+    assert _errors_for(prelude=prelude, body="logger.info('x')") == []
+
+
+def test_logging_must_be_imported_at_the_top():
+    in_class = "class Holder:\n    import logging\n"
+    for errors in (_errors_for(prelude=in_class), _errors_for(body="import logging")):
+        assert len(errors) == 1
+        assert "top of the file" in errors[0]
+
+
 def test_blocked_attribute_in_class_pattern():
     """`case C(attr=x)` reads an attribute without an ast.Attribute node."""
     pattern = "match ctx:\n            case object({}=x):\n                return x"
@@ -629,7 +678,9 @@ def test_whitelisted_modules_do_not_hand_over_other_modules():
     Driven by the running interpreter, so a Python upgrade that adds a
     re-export fails here instead of silently widening the whitelist.
     """
-    allowed = validate_module._ALLOWED_STDLIB | {"collections.abc"}
+    # Not logging: its rule follows the name it was imported as, so no other
+    # module may supply it.
+    allowed = (validate_module._ALLOWED_STDLIB | {"collections.abc"}) - {"logging"}
     leaks = []
     for module_name in sorted(validate_module._ALLOWED_STDLIB):
         module = importlib.import_module(module_name)
@@ -653,8 +704,11 @@ def test_whitelisted_modules_do_not_lead_to_dangerous_modules():
         *("os", "posix", "sys", "builtins", "importlib", "_frozen_importlib", "inspect"),
         *("subprocess", "socket", "io", "_io", "_thread", "threading", "ctypes", "marshal"),
         *("runpy", "pty", "traceback", "linecache", "gc", "signal", "pickle", "ast", "dis"),
+        "logging",  # usable only through an import the validator can see
     }
-    queue = [(m, importlib.import_module(m)) for m in sorted(validate_module._ALLOWED_STDLIB)]
+    # Starting from logging itself is pointless: its few usable names are checked below.
+    start = sorted(validate_module._ALLOWED_STDLIB - {"logging"})
+    queue = [(m, importlib.import_module(m)) for m in start]
     seen = {id(module) for _, module in queue}
     leaks = []
     while queue:
@@ -662,10 +716,6 @@ def test_whitelisted_modules_do_not_lead_to_dangerous_modules():
         for name, value in vars(module).items():
             if not isinstance(value, types.ModuleType) or name in validate_module._BLOCKED_ATTRS:
                 continue
-            if value.__name__ == f"{module.__name__}.{name}" and value.__name__.startswith(
-                "logging."
-            ):
-                continue  # present only because the test session imported it
             if value.__name__ in dangerous:
                 leaks.append(f"{path}.{name} -> {value.__name__}")
             elif id(value) not in seen:
@@ -674,11 +724,16 @@ def test_whitelisted_modules_do_not_lead_to_dangerous_modules():
     assert not leaks, f"add to _BLOCKED_ATTRS: {leaks}"
 
 
-def test_allowed_game_names_exist():
-    """The explicit allowlist must not drift from the modules it describes."""
-    for module_name, names in validate_module._ALLOWED_GAME_MODULES.items():
+def test_explicitly_allowed_names_exist():
+    """The explicit allowlists must not drift from the modules they describe."""
+    allowlists = {
+        **validate_module._ALLOWED_GAME_MODULES,
+        "logging": validate_module._ALLOWED_LOGGING_NAMES,
+    }
+    for module_name, names in allowlists.items():
         module = importlib.import_module(module_name)
         assert not [n for n in names if not hasattr(module, n)], module_name
+        assert not [n for n in names if isinstance(getattr(module, n), types.ModuleType)]
 
 
 @pytest.mark.parametrize(
