@@ -96,7 +96,7 @@ def _run_pool(pool: list[str], n_games: int, lb_path: str) -> tuple[dict[str, in
 
     Returns (wins, offenders): wins is {class_name: win_count} (empty if
     unrecoverable); offenders is every security-violation offender detected
-    (0, 1, or 2 — see run_game_with_retry). The caller is responsible for
+    (see run_game_with_retry). The caller is responsible for
     actually expelling each offender — lb_path is chmod'd read-only for the
     duration of run_pools()'s loop, so expulsion can't happen from in here.
     """
@@ -125,6 +125,9 @@ def run_pools(
     Pools are distributed via S-curve. Results stored in
     tournament_state.pool_results. *games* supplies each pool's results, by default
     by playing it now; with *publish* False an offender only leaves this leaderboard.
+
+    Raises if a pool ends without a result. Recording the tournament without that
+    pool would make it count as played, so that no later run could make up for it.
     """
     games = games or LiveGames()
     data = _load_lb(lb_path)
@@ -153,6 +156,8 @@ def run_pools(
             wins, pool_offenders = games.batch(
                 key, pool, n_games, lambda pool=pool: _run_pool(pool, n_games, lb_path)
             )
+            if not wins:
+                raise RuntimeError(f"{key} has no result, so the tournament is not recorded")
             offenders.extend(pool_offenders)
             pool_results[key] = wins
             print(f"[done] {key}: {wins}")

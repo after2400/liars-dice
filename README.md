@@ -90,7 +90,7 @@ Interested in competing? **[Visit the Wiki](https://github.com/after2400/liars-d
 <!-- leaderboard-end -->
 <!-- prettier-ignore-end -->
 
-_Updated weekly (Mondays at 9am UTC) or when a player is added. Full history in the [season tracking issue](https://github.com/after2400/liars-dice/issues/4)._
+_Updated every Monday, or when a player is added. Full history in the [season tracking issue](https://github.com/after2400/liars-dice/issues/4)._
 
 ---
 

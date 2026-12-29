@@ -182,6 +182,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --no-install-project
 
+      - name: Check that the leaderboard is still the one played on
+        run: |
+          # It isn't if this is a re-run of an old run and a later one has caught up
+          git fetch --quiet origin "$GITHUB_REF_NAME"
+          if ! git diff --quiet HEAD FETCH_HEAD -- leaderboard.yaml; then
+            echo "::error::The leaderboard has changed since these games. Start a new run instead."
+            exit 1
+          fi
+
       - name: Work out and post the standings
         env:
           SCRIPT: ${{ needs.guard.outputs.mode == 'tournament' && 'reset_season.py' || 'run_season.py' }}

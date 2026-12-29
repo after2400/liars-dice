@@ -1,6 +1,7 @@
-"""Tests for how run-season.yml decides whether a run plays a season, a tournament or nothing.
+"""Tests for how run-season.yml decides whether a run plays a season, a tournament or nothing,
+and whether its results may still be saved.
 
-They run the step's own script, with a fixed clock and stand-ins for `git` and `gh`.
+They run the steps' own scripts. The first gets a fixed clock and stand-ins for `git` and `gh`.
 """
 
 import os
@@ -28,10 +29,14 @@ _STUBS = {
 }
 
 
+def _script(job: str, step_name: str) -> str:
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+    return next(step["run"] for step in steps if step.get("name") == step_name)
+
+
 @pytest.fixture
 def decide(tmp_path):
-    guard = yaml.safe_load(WORKFLOW.read_text())["jobs"]["guard"]
-    script = next(step["run"] for step in guard["steps"] if step.get("id") == "decide")
+    script = _script("guard", "Decide mode")
     for name, body in _STUBS.items():
         stub = tmp_path / name
         stub.write_text(f"#!/bin/bash\n{body}\n")
@@ -155,3 +160,31 @@ def test_run_is_due_at_the_hour_the_step_assumes():
     # `on` is the boolean True in YAML 1.1
     schedule = yaml.safe_load(WORKFLOW.read_text())[True]["schedule"]
     assert [entry["cron"] for entry in schedule] == ["0 9 * * *"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "saves"), [(None, True), ("README.md", True), ("leaderboard.yaml", False)]
+)
+def test_results_are_saved_only_on_the_leaderboard_they_were_played_on(tmp_path, changed, saves):
+    main, run = tmp_path / "main", tmp_path / "run"
+
+    def git(*args):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", *identity, *args], check=True, capture_output=True)
+
+    def commit(name, text):
+        (main / name).write_text(text)
+        git("-C", main, "add", name)
+        git("-C", main, "commit", "--no-gpg-sign", "-m", name)
+
+    git("init", "-b", "main", main)
+    commit("leaderboard.yaml", "played: on\n")
+    commit("README.md", "standings\n")
+    git("clone", main, run)
+    if changed:
+        commit(changed, "changed since\n")
+
+    script = _script("save", "Check that the leaderboard is still the one played on")
+    env = {"PATH": os.environ["PATH"], "GITHUB_REF_NAME": "main"}
+    result = subprocess.run(["bash", "-e", "-c", script], cwd=run, env=env)
+    assert (result.returncode == 0) == saves

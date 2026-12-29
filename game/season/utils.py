@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from game.components.isolation.env import game_environment
+from game.season.results import MAX_OFFENDERS
 
 
 def _load_lb(path: str) -> dict:
@@ -132,7 +133,7 @@ def run_game_with_retry(
     cwd: Path,
     warn_label: str = "",
 ) -> tuple[dict[str, int], list[str]]:
-    """Run a `python -m game ...` subprocess, retrying once with
+    """Run a `python -m game ...` subprocess, retrying with
     `--exclude <offender>` if a security violation is detected, so the
     offender's innocent tier/pool-mates still get real games this run
     instead of the whole batch being discarded.
@@ -141,17 +142,17 @@ def run_game_with_retry(
     `--exclude` — both are added here.
 
     Returns (wins, offenders): wins is {} if the run is unrecoverable
-    (either an ordinary non-127 failure, or a second violation on the retry);
-    offenders is every security-violation offender detected (0, 1, or 2
-    entries — detection halts the game engine immediately on the first
-    violation per invocation, so at most one new offender can appear per
-    attempt). This function never touches the leaderboard — the caller is
-    responsible for actually expelling each offender via expel_player(),
-    once it's safe to do so (e.g. reset_season.py's run_pools() must wait
-    until lb_path is writable again).
+    (either an ordinary non-127 failure, or a violation after MAX_OFFENDERS
+    players were already excluded); offenders is every security-violation
+    offender excluded (0 to MAX_OFFENDERS entries — detection halts the game
+    engine immediately on the first violation per invocation, so at most one
+    new offender can appear per attempt). This function never touches the
+    leaderboard — the caller is responsible for actually expelling each
+    offender via expel_player(), once it's safe to do so (e.g.
+    reset_season.py's run_pools() must wait until lb_path is writable again).
     """
     offenders: list[str] = []
-    for _attempt in range(2):  # original attempt + one retry excluding the offender
+    while True:  # each retry excludes one more offender, up to MAX_OFFENDERS
         with tempfile.NamedTemporaryFile(
             suffix=".json", prefix="game_results_", delete=False
         ) as tmp:
@@ -166,7 +167,7 @@ def run_game_with_retry(
             print(proc.stdout, end="")
             if proc.returncode != 0:
                 offender = _read_offender(results_file) if proc.returncode == 127 else None
-                if offender:
+                if offender and len(offenders) < MAX_OFFENDERS:
                     print(f"[CRITICAL] Security violation by {offender}!", file=sys.stderr)
                     offenders.append(offender)
                     continue
@@ -180,7 +181,6 @@ def run_game_with_retry(
                 os.unlink(results_file)
             except FileNotFoundError:
                 pass
-    return {}, offenders
 
 
 _README_START = "<!-- prettier-ignore-start -->"

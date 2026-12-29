@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 Batch = tuple[dict[str, int], list[str]]  # (wins, offenders), see run_game_with_retry
 
-_MAX_OFFENDERS = 2  # run_game_with_retry gives up after a second one
+MAX_OFFENDERS = 2  # per batch: run_game_with_retry gives up on a third one
 
 
 class ResultsError(ValueError):
@@ -88,7 +88,7 @@ def _check_batch(batch, key: str, players: list[str], n_games: int) -> Batch:
     offenders = batch["offenders"]
     if (
         not isinstance(offenders, list)
-        or len(offenders) > _MAX_OFFENDERS
+        or len(offenders) > MAX_OFFENDERS
         or not all(isinstance(name, str) and name in players for name in offenders)
     ):
         raise ResultsError(f"{key}: unexpected offenders")
