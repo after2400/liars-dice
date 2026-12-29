@@ -139,10 +139,11 @@ A branch name starts with the version bump its PR is meant to cause, then a shor
 | `breaking/` | major | any type with `!`, e.g. `feat(engine)!: …` |
 | `feature/`  | minor | `feat`                                     |
 | `fix/`      | patch | `fix`, `perf`                              |
+| `chore/`    | none  | everything else: `docs`, `ci`, `chore`, …  |
 
 For example, `fix/security-hardening`. If the work is for an issue, put its number first: `fix/250-security-hardening`. The PR description still needs `Closes #250`, because the name alone doesn't link the two.
 
-Rename a branch that a tool named otherwise (e.g. `claude/…`) before opening its PR. The PR title is what sets the bump, so keep the two in step. Work that bumps nothing (`docs`, `ci`, `chore`, …) goes under `fix/`.
+Rename a branch that a tool named otherwise (e.g. `claude/…`) before opening its PR. The PR title is what sets the bump, so keep the two in step.
 
 `guard-non-player-prs.yml` rejects other names. PRs that only touch `players/` are exempt: they never bump the version.
 

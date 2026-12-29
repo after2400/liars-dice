@@ -47,8 +47,8 @@ jobs:
 
             # Rule 3: The branch name says which version bump is meant (see CLAUDE.md).
             # Player PRs never bump the version, so they can use any name.
-            if [[ ! "$BRANCH" =~ ^(feature|fix|breaking)/. ]]; then
-              echo "::error::Branch names must start with feature/, fix/ or breaking/, e.g. fix/security-hardening."
+            if [[ ! "$BRANCH" =~ ^(breaking|feature|fix|chore)/. ]]; then
+              echo "::error::Branch names must start with breaking/, feature/, fix/ or chore/, e.g. fix/security-hardening."
               exit 1
             fi
 
