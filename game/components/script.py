@@ -230,6 +230,14 @@ def game_orchestrator(
                     stats.record_penalty(player.name)
                 break
 
+            if pool is not None and action is protocol.VIOLATION:
+                # The name comes from whose turn it is, never from the worker.
+                offender = type(player).__name__
+                logger.error(f"SECURITY VIOLATION by {offender}")
+                raise SecurityViolation(
+                    "Attempted a forbidden operation in its worker", offender=offender
+                )
+
             if pool is not None and action is protocol.WORKER_ERROR:
                 # Mirrors the except-Exception branch above exactly (same
                 # penalty, same control flow) — the failure just happened

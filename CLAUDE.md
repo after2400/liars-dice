@@ -22,6 +22,7 @@
 | `N_GAMES`          | 1000             | Games per tier/pool per run                                                            |
 | `TOP_N`            | 4                | League capacity per tier (PRM/CH)                                                      |
 | `LEADERBOARD_PATH` | leaderboard.yaml | Path to the leaderboard file                                                           |
+| `SEASON_PHASE`     | (both)           | `play` or `save`: run one half of a season, see `game/season/phase.py`. Set by CI only |
 
 **Key scripts** (in `.github/scripts/` unless noted):
 
@@ -128,6 +129,23 @@ This is Phase 1: ephemeral, local-only — nothing here is written to `leaderboa
 just clean                                          # restores leaderboard.yaml and removes season_summary.md
 just clean .claude/worktrees/my-worktree            # clean a specific worktree
 ```
+
+## Branch names
+
+A branch name starts with the version bump its PR is meant to cause, then a short capture of what the branch is:
+
+| Prefix      | Bump  | PR title type                              |
+| ----------- | ----- | ------------------------------------------ |
+| `breaking/` | major | any type with `!`, e.g. `feat(engine)!: …` |
+| `feature/`  | minor | `feat`                                     |
+| `fix/`      | patch | `fix`, `perf`                              |
+| `chore/`    | none  | everything else: `docs`, `ci`, `chore`, …  |
+
+For example, `fix/security-hardening`. If the work is for an issue, put its number first: `fix/250-security-hardening`. The PR description still needs `Closes #250`, because the name alone doesn't link the two.
+
+Rename a branch that a tool named otherwise (e.g. `claude/…`) before opening its PR. The PR title is what sets the bump, so keep the two in step.
+
+`guard-non-player-prs.yml` rejects other names. PRs that only touch `players/` are exempt: they never bump the version.
 
 ## Commits
 

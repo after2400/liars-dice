@@ -27,6 +27,8 @@ git push origin my-player-name
 # open the PR from that branch
 ```
 
+A branch for a player can have any name. For changes to anything else, start it with `breaking/`, `feature/`, `fix/` or `chore/`, for the version bump it should cause: major, minor, patch or none (e.g. `fix/security-hardening`, or `fix/250-security-hardening` if it is for issue 250).
+
 ---
 
 ## Running Locally

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # must be sized for the whole series up front.
 #
 # Sized by BOTH n_games and player count — not n_games alone. Both bet/outcome
-# record counts per game AND each outcome's pickled size (its "hands" dict has
+# record counts per game AND each outcome's serialised size (its "hands" dict has
 # one entry per still-active player) scale with roster size, and production
 # callers span a wide range: season.py/tournament.py keep series small (TOP_N=4
 # for PRM/CH, _POOL_MAX=9 for L1 pools), but game/__main__.py's standalone CLI
@@ -55,6 +55,17 @@ _OUTCOME_BYTES_PER_PLAYER = 20  # linear-fit slope ~12.84B/player (measured), ~1
 # Header + stats double-buffer floor — independent of n_games/players (GameStats
 # snapshots are bounded aggregates, not a growing per-game log).
 _READMODEL_BASE_BYTES = 256 * 1024
+
+
+# Playing time per player per series. The per-turn timeout alone would let one slow
+# player stretch a season run past the workflow's time limit. About 6x what the slowest
+# registered player needs (47s for 1000 games in PRM, measured December 2026).
+_MIN_BUDGET_S = 60.0
+_BUDGET_PER_GAME_S = 0.3
+
+
+def _time_budget_s(n_games: int) -> float:
+    return max(_MIN_BUDGET_S, n_games * _BUDGET_PER_GAME_S)
 
 
 def _readmodel_size_bytes(n_games: int, n_players: int) -> int:
@@ -155,6 +166,7 @@ def run_series(
     perf: PerfTracker | None = None,
     isolated: bool = True,
     worker_timeout_s: float = 5.0,
+    worker_budget_s: float | None = None,
 ) -> SeriesResult:
     """Runs n_games games between the given players and returns a SeriesResult.
 
@@ -180,6 +192,9 @@ def run_series(
         worker_timeout_s: Per-turn wall-clock budget handed to WorkerPool when
               isolated=True. Placeholder value pending Task 13's perf spike,
               which tunes this for real; ignored when isolated=False.
+        worker_budget_s: Total wall-clock time each player may use over the whole
+              series when isolated=True. Defaults to _time_budget_s(n_games). A
+              player that exceeds it loses its remaining turns.
 
     Returns:
         SeriesResult with wins, stats, and optionally outcomes.
@@ -213,7 +228,13 @@ def run_series(
             specs = _require_isolation_specs(players)
             writer = ReadModelWriter(size_bytes=_readmodel_size_bytes(n_games, len(players)))
             configs = _build_worker_configs(players, specs, writer.name, game_seeds)
-            pool = WorkerPool(configs, timeout_s=worker_timeout_s)
+            pool = WorkerPool(
+                configs,
+                timeout_s=worker_timeout_s,
+                time_budget_s=(
+                    _time_budget_s(n_games) if worker_budget_s is None else worker_budget_s
+                ),
+            )
 
         for game_num in range(1, n_games + 1):
             # Reset gamelog.log so it reflects only the current game. Only our own

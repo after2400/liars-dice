@@ -11,16 +11,19 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check for file scope violations
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BRANCH: ${{ github.head_ref }}
         run: |
           git fetch origin main
-          all_changed=$(git diff --name-only origin/main HEAD)
+          all_changed=$(git diff --no-renames --name-only origin/main HEAD)
           player_files=$(echo "$all_changed" | grep '^players/' || true)
           non_player_files=$(echo "$all_changed" | grep -v '^players/' || true)
 
@@ -33,7 +36,7 @@ jobs:
 
           # Rule 2: Only admins may submit non-players/* files
           if [ -n "$non_player_files" ]; then
-            is_admin=$(gh api repos/${{ github.repository }}/collaborators/${{ github.actor }}/permission \
+            is_admin=$(gh api "repos/${{ github.repository }}/collaborators/$AUTHOR/permission" \
               --jq '.permission == "admin"' 2>/dev/null || echo "false")
 
             if [ "$is_admin" != "true" ]; then
@@ -42,7 +45,14 @@ jobs:
               exit 1
             fi
 
-            echo "Actor ${{ github.actor }} is admin with non-player files only — OK"
+            # Rule 3: The branch name says which version bump is meant (see CLAUDE.md).
+            # Player PRs never bump the version, so they can use any name.
+            if [[ ! "$BRANCH" =~ ^(breaking|feature|fix|chore)/. ]]; then
+              echo "::error::Branch names must start with breaking/, feature/, fix/ or chore/, e.g. fix/security-hardening."
+              exit 1
+            fi
+
+            echo "Author $AUTHOR is admin with non-player files only — OK"
             exit 0
           fi
 

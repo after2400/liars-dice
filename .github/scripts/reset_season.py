@@ -12,7 +12,8 @@ Environment variables:
   N_GAMES           games per pool (default 1000)
   LEADERBOARD_PATH  path to leaderboard.yaml (default leaderboard.yaml)
   SUMMARY_FILE      path to write tournament summary markdown (default season_summary.md)
-  GH_TOKEN          GitHub token for issue creation (required in CI)
+  SEASON_PHASE      play or save one half of the run (default: both; see game/season/phase.py)
+  GH_TOKEN          GitHub token for issue creation (required in CI, except to play)
   GH_REPO           GitHub repo in owner/repo format (required in CI)
 """
 
@@ -30,6 +31,8 @@ _repo_root_str = str(_REPO_ROOT)
 if _repo_root_str not in sys.path:
     sys.path.insert(0, _repo_root_str)
 
+from game.season.phase import season_phase  # noqa: E402
+from game.season.results import LiveGames  # noqa: E402
 from game.season.utils import (  # noqa: E402
     _load_lb,
     _save_lb,
@@ -39,6 +42,7 @@ from game.season.utils import (  # noqa: E402
     expel_player,
     form_pools,
     is_tournament_monday,  # noqa: F401
+    remove_from_leaderboard,
     run_game_with_retry,
 )
 
@@ -111,13 +115,17 @@ def _run_pool(pool: list[str], n_games: int, lb_path: str) -> tuple[dict[str, in
     return run_game_with_retry(base_cmd, env, _REPO_ROOT, warn_label=" for pool")
 
 
-def run_pools(lb_path: str, n_games: int) -> None:
+def run_pools(
+    lb_path: str, n_games: int, games: LiveGames | None = None, publish: bool = True
+) -> None:
     """Form pools from last quarter's standings and run tournament games. Idempotent.
 
     Players are seeded in the order zero_stats() recorded (see _seed_order).
     Pools are distributed via S-curve. Results stored in
-    tournament_state.pool_results.
+    tournament_state.pool_results. *games* supplies each pool's results, by default
+    by playing it now; with *publish* False an offender only leaves this leaderboard.
     """
+    games = games or LiveGames()
     data = _load_lb(lb_path)
     state = data.get("tournament_state") or {}
 
@@ -141,7 +149,9 @@ def run_pools(lb_path: str, n_games: int) -> None:
         for i, pool in enumerate(pools):
             key = f"pool_{i}"
             print(f"[run] {key}: {pool}")
-            wins, pool_offenders = _run_pool(pool, n_games, lb_path)
+            wins, pool_offenders = games.batch(
+                key, pool, n_games, lambda pool=pool: _run_pool(pool, n_games, lb_path)
+            )
             offenders.extend(pool_offenders)
             pool_results[key] = wins
             print(f"[done] {key}: {wins}")
@@ -157,7 +167,10 @@ def run_pools(lb_path: str, n_games: int) -> None:
     # lb_path is still read-only) avoids a stale in-memory `data` clobbering
     # expel_player's own load/modify/save round-trip.
     for offender in offenders:
-        expel_player(lb_path, offender, _REPO_ROOT, _DRY_RUN)
+        if publish:
+            expel_player(lb_path, offender, _REPO_ROOT, _DRY_RUN)
+        else:
+            remove_from_leaderboard(lb_path, offender)
 
 
 def assign_placements(lb_path: str, n_games: int) -> None:
@@ -326,8 +339,14 @@ def main() -> None:
     quarter = current_quarter()
     print(f"[reset_season] quarter={quarter} n_games={n_games} lb={lb_path}")
 
-    zero_stats(lb_path, quarter=quarter)
-    run_pools(lb_path, n_games=n_games)
+    with season_phase(lb_path) as phase:
+        zero_stats(phase.lb_path, quarter=quarter)
+        run_pools(phase.lb_path, n_games=n_games, games=phase.games, publish=phase.publish)
+        phase.games.finish()
+    if not phase.publish:
+        print("[done] Games played.")
+        return
+
     assign_placements(lb_path, n_games=n_games)
     _write_tournament_summary(summary_file, lb_path, quarter)
     print(open(summary_file).read())

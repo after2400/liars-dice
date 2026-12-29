@@ -821,3 +821,165 @@ def test_metadata_matches_the_real_class(player_file):
         getattr(player_class, "name", player_class.__name__),
         getattr(player_class, "avatar", None),
     )
+
+
+# --- rules added with the worker lockdown ---
+
+_BODY = """
+class Probe:
+    def algo(self, ctx):
+{body}
+        return None
+"""
+
+
+def _errors(body: str = "        pass", header: str = "", class_body: str = "") -> list[str]:
+    source = header + _BODY.format(body=body)
+    if class_body:
+        source = source.replace("class Probe:\n", f"class Probe:\n    {class_body}\n")
+    return _ast_errors(source, "probe")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "        x = '{}'.format(1)",
+        "        x = str.format('{}', 1)",
+        "        x = '{a}'.format_map({'a': 1})",
+        "        f = getattr('{}', 'format')",
+    ],
+)
+def test_string_templates_are_refused(body):
+    assert _errors(body)
+
+
+def test_f_strings_and_the_format_builtin_are_fine():
+    assert _errors("        x = f'{ctx.total_dice:>3}' + format(1.5, '.2f') + '%d' % 3") == []
+
+
+@pytest.mark.parametrize(
+    "class_body",
+    [
+        "def __reduce__(self): return ''",
+        "def __copy__(self): return self",
+        "async def __deepcopy__(self, memo): return self",
+        "__getstate__ = None",
+        "__match_args__ = ('a',)",
+        "from random import choice as __setstate__",
+        "x, __reduce_ex__ = 1, 2",
+    ],
+)
+def test_copying_and_matching_hooks_are_refused(class_body):
+    assert any("not allowed" in e for e in _errors(class_body=class_body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "        random.random = None",
+        "        del random.random",
+        "        random.x[0] = 1",
+        "        random.x += 1",
+        "        Bet.quantity = 1",
+        "        setattr(Bet, 'quantity', 1)",
+        "        delattr(Bet, 'quantity')",
+        "        r = random",
+        "        setattr(random, 'random', None)",
+        "        setattr(self, 'a' + 'b', 1)",
+        "        s = setattr",
+        "        setattr(self, '__copy__', None)",
+        "        import math\n        m = math",
+    ],
+)
+def test_changing_or_passing_around_imports_is_refused(body):
+    header = "import random\nfrom game.components.bets import Bet\n"
+    assert _errors(body, header=header)
+
+
+def test_ordinary_use_of_imports_and_attributes_is_fine():
+    body = """        import math
+        self.total = math.floor(random.random() * 3)
+        self.seen = {}
+        self.seen[ctx.total_dice] = Bet(1, 2, None)
+        setattr(self, "count", 1)"""
+    header = "import random\nfrom game.components.bets import Bet\n"
+    assert _errors(body, header) == []
+
+
+def test_modules_cannot_become_class_attributes():
+    assert _errors(class_body="import random")
+    assert _errors(class_body="if True: import random")
+
+
+@pytest.mark.parametrize("helper", ["wraps", "update_wrapper", "WRAPPER_ASSIGNMENTS"])
+def test_attribute_copying_helpers_are_refused(helper):
+    assert _errors(header=f"from functools import {helper}\n")
+    assert _errors(f"        x = functools.{helper}", header="import functools\n")
+
+
+def test_other_functools_are_fine():
+    assert _errors("        x = functools.reduce", header="import functools\n") == []
+    assert _errors(header="from functools import lru_cache\n") == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Liar², Pants on Fire",
+        "HAL 9000",
+        "Dr. Evil",
+        "Señor O'Neil",
+        "R&D",
+        "🦊 Fox",
+        "Mr_Bot",
+        "リリ",
+    ],
+)
+def test_display_names_allowed(name):
+    assert validate_module.validate_display_name(name) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        " Padded",
+        "Padded ",
+        "<b>Bold</b>",
+        "a|b",
+        "@someone",
+        "[x]",
+        "*x*",
+        "`x`",
+        "#1",
+        "a\\b",
+        "&lt;",
+        ":smile:",
+        "www.example",
+        "two\nlines",
+        "zero\u200bwidth",
+        "right\u202eleft",
+        "no\u00a0break",
+    ],
+)
+def test_display_names_refused(name):
+    assert validate_module.validate_display_name(name)
+
+
+def test_every_registered_display_name_is_still_allowed():
+    import yaml
+
+    players = yaml.safe_load((REPO_ROOT / "leaderboard.yaml").read_text())["players"]
+    refused = {
+        n: validate_module.validate_display_name(p["display_name"]) for n, p in players.items()
+    }
+    assert not {n: e for n, e in refused.items() if e}
+
+
+def test_forbidden_operation_during_the_probe_is_reported(tmp_path):
+    """Phase 2 on its own, as for something Phase 1 let through."""
+    f = tmp_path / "probe.py"
+    f.write_text("import os\nclass Probe:\n    def algo(self, ctx):\n        os.system('true')\n")
+    assert "forbidden operation" in validate_module._runtime_errors(str(f), "Probe")[0]
+    f.write_text("import os\nos.system('true')\nclass Probe:\n    def algo(self, ctx): pass\n")
+    assert "os.system" in validate_module._runtime_errors(str(f), "Probe")[0]

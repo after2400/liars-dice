@@ -1,6 +1,7 @@
 import multiprocessing as mp
 
 from game.components.bets import Bet
+from game.components.isolation import protocol
 from game.components.isolation.worker import WorkerConfig, worker_main
 
 
@@ -9,15 +10,14 @@ def _run(cfg, turns):
     parent, child = ctx.Pipe()
     proc = ctx.Process(target=worker_main, args=(child, cfg))
     proc.start()
-    parent.recv()  # "ready"
+    assert protocol.decode_ready(parent.recv_bytes())[0] == "ready"
     results = []
     for t in turns:
         parent.send(t)
         # worker replies via conn.send_bytes(protocol.encode_result(...)) — a raw,
         # struct-packed payload (see protocol.py), not a pickled object. It must be
         # read with recv_bytes(), not recv() (which unpickles and raises
-        # UnpicklingError on raw bytes). The earlier "ready" handshake is a plain
-        # pickled str sent via conn.send(...), so it correctly uses recv() above.
+        # UnpicklingError on raw bytes).
         results.append(parent.recv_bytes())
     parent.send(None)  # shutdown
     proc.join(timeout=5)

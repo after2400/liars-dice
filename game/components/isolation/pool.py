@@ -2,15 +2,22 @@
 
 Owns spawn, per-turn request/response with a wall-clock timeout enforced by
 external kill(), and respawn so a single misbehaving bot never wedges the series.
+Also owns the limits across turns: a player that uses up its time or its restarts
+is benched, and loses its remaining turns without costing the others any more time.
 """
 
 import multiprocessing as mp
-import struct
+import sys
+import time
 
 from game.components.isolation import protocol
+from game.components.isolation.env import spawning_environment
 from game.components.isolation.worker import WorkerConfig, worker_main
 
 _CTX = mp.get_context("spawn")
+
+# A turn that times out costs the whole series the timeout plus a restart.
+_MAX_RESPAWNS = 20
 
 
 class _Worker:
@@ -26,6 +33,11 @@ class _Worker:
         # worker_main, captured before the parent's authoritative display name
         # overwrites the instance's .name. None until a successful handshake.
         self.ready_info = None
+        # Name of the forbidden operation attempted while loading, if any.
+        self.violation = None
+        self.benched = False
+        self.respawns = 0
+        self.time_used_s = 0.0
         self._spawn()
 
     def _spawn(self):
@@ -33,12 +45,13 @@ class _Worker:
         self.ready_info = None
         self.parent_conn, child_conn = _CTX.Pipe()
         self.proc = _CTX.Process(target=worker_main, args=(child_conn, self.cfg), daemon=True)
-        self.proc.start()
+        with spawning_environment():
+            self.proc.start()
         # Close our (parent-side) copy of the child's pipe end now. If the child
         # dies before sending "ready" (exception at import time, exception in
         # __init__, etc.) this was the last reference to that write end held
         # outside the child process, so the child's exit closes it for good and
-        # parent_conn.recv() raises EOFError immediately instead of blocking
+        # reading from parent_conn raises EOFError immediately instead of blocking
         # forever waiting for a message that will never arrive.
         child_conn.close()
         try:
@@ -48,10 +61,15 @@ class _Worker:
             if not self.parent_conn.poll(self.timeout_s):
                 self._kill_proc()
                 return
-            self.ready_info = self.parent_conn.recv()  # ("ready", name, avatar)
-        except (EOFError, OSError):
+            info = protocol.decode_ready(self.parent_conn.recv_bytes(protocol.MAX_READY_BYTES))
+        except (EOFError, OSError, protocol.ProtocolError):
             self._kill_proc()
             return
+        if info[0] == "violation":
+            self.violation = info[1]
+            self._kill_proc()
+            return
+        self.ready_info = info
         self.ready = True
 
     def _kill_proc(self):
@@ -63,7 +81,21 @@ class _Worker:
 
     def kill_and_respawn(self):
         self._kill_proc()
+        self.respawns += 1
+        if self.respawns > _MAX_RESPAWNS:
+            self.bench(f"restarted more than {_MAX_RESPAWNS} times")
+            return
         self._spawn()
+
+    def bench(self, reason: str):
+        """Stop running this player for the rest of the pool's life."""
+        self.benched = True
+        self.ready = False
+        self._kill_proc()
+        print(
+            f"[WARNING] {self.cfg.player_class}: {reason} — out for the rest of this series",
+            file=sys.stderr,
+        )
 
     def shutdown(self):
         if self.ready:
@@ -78,8 +110,15 @@ class _Worker:
 
 
 class WorkerPool:
-    def __init__(self, configs: list[WorkerConfig], timeout_s: float):
+    def __init__(
+        self,
+        configs: list[WorkerConfig],
+        timeout_s: float,
+        time_budget_s: float | None = None,
+    ):
+        """`time_budget_s` limits each player's total over the pool's life; None is no limit."""
         self.timeout_s = timeout_s
+        self.time_budget_s = time_budget_s
         self.workers = [_Worker(c, timeout_s) for c in configs]
         # Stable name -> index mapping, fixed once at construction time from
         # `configs` (never from a caller's mutable player list). Callers that
@@ -91,24 +130,40 @@ class WorkerPool:
 
     def call(self, index: int, turn: tuple):
         w = self.workers[index]
-        if not w.ready:
+        if w.benched:
+            return protocol.WORKER_ERROR
+        started = time.monotonic()
+        try:
+            return self._call(w, turn)
+        finally:
+            w.time_used_s += time.monotonic() - started
+            if (
+                self.time_budget_s is not None
+                and w.time_used_s > self.time_budget_s
+                and not w.benched
+            ):
+                w.bench(f"used its {self.time_budget_s:.0f}s of playing time")
+
+    def _call(self, w: _Worker, turn: tuple):
+        if not w.ready and w.violation is None:
             # Give a worker that failed to bootstrap exactly one respawn
             # attempt before penalising this call -- a transient failure
             # shouldn't permanently sideline the bot, but a bot that never
             # comes up must not hang or crash the caller either.
             w.kill_and_respawn()
-            if not w.ready:
-                return protocol.WORKER_ERROR
+        if w.violation is not None:
+            return protocol.VIOLATION
+        if not w.ready:
+            return protocol.WORKER_ERROR
         try:
             w.parent_conn.send(turn)
             if not w.parent_conn.poll(self.timeout_s):
                 w.kill_and_respawn()
                 return protocol.WORKER_ERROR
-            result = protocol.decode_result(w.parent_conn.recv_bytes())
-        except (EOFError, OSError, struct.error):
+            return protocol.decode_result(w.parent_conn.recv_bytes(protocol.MAX_RESULT_BYTES))
+        except (EOFError, OSError, protocol.ProtocolError):
             w.kill_and_respawn()
             return protocol.WORKER_ERROR
-        return result
 
     def close(self):
         for w in self.workers:
