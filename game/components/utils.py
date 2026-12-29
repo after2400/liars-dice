@@ -39,7 +39,7 @@ class PlayerSpec:
     class_name: str
 
 
-def _parse_player_class(source: str, stem: str) -> str | None:
+def _parse_player_class(source: str | bytes, stem: str) -> str | None:
     """Pure syntax parse (no execution): returns the exact-case class name for
     the top-level class in `source` whose name matches `stem`
     case-insensitively, or None if no such class (or no `algo` method on it)
@@ -133,13 +133,16 @@ def import_player_specs_from_dir(directory) -> list["PlayerSpec"]:
     # class is never imported and never instantiated in this process.
     secure_environment()
     specs: list[PlayerSpec] = []
-    for filename in os.listdir(directory):
+    # Sorted because listdir order is up to the filesystem, and the order returned
+    # here reaches run_series, whose seeded shuffle permutes it: unsorted, the same
+    # seeds would replay different games on another checkout.
+    for filename in sorted(os.listdir(directory)):
         if not filename.endswith(".py"):
             continue
         stem = filename[:-3]
         module_path = os.path.join(directory, filename)
         abs_file_path = os.path.abspath(module_path)
-        source = Path(module_path).read_text()
+        source = Path(module_path).read_bytes()  # bytes: honours a declared encoding
 
         class_name = _parse_player_class(source, stem)
         if class_name is None:

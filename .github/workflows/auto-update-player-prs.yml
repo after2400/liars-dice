@@ -15,6 +15,9 @@ jobs:
       - name: Update stale player PR branches
         env:
           GH_TOKEN: ${{ secrets.LEADERBOARD_PAT }}
+          # Comments are posted with this one, so they come from
+          # github-actions[bot] and not from the PAT's owner.
+          BOT_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -44,7 +47,12 @@ jobs:
             gh pr update-branch "$pr" --repo "$REPO" \
               || {
                 echo "Could not update PR #$pr (fork PR — needs manual rebase)."
-                gh pr comment "$pr" --repo "$REPO" \
-                  --body "⚠️ Auto-rebase skipped: this PR is from a fork, so the bot can't push to your branch. Please rebase onto \`main\` and force-push."
+                # This runs on every push to main, so only comment the first time.
+                already=$(gh pr view "$pr" --repo "$REPO" --json comments \
+                  --jq '[.comments[] | select(.body | contains("Auto-rebase skipped"))] | length')
+                if [ "$already" -eq 0 ]; then
+                  GH_TOKEN="$BOT_TOKEN" gh pr comment "$pr" --repo "$REPO" \
+                    --body "⚠️ Auto-rebase skipped: this PR is from a fork, so the bot can't push to your branch. Please rebase onto \`main\` and force-push."
+                fi
               }
           done

@@ -122,9 +122,11 @@ Global stats, when designed, get their own separate issue.
 - **`reset_season.py`** — owns the full quarterly transition as a clean, **idempotent**
   data pipeline. Each step is a no-op if already completed, so the script is safe to
   re-run after a failure. Steps in order:
-  1. Zero all `tier_stats` in `leaderboard.yaml`
+  1. Record the seeding order from the outgoing quarter's standings, then zero all
+     `tier_stats` in `leaderboard.yaml` and discard the previous quarter's
+     `tournament_state`
   2. Compute new tier capacities from current player count (per capacity table)
-  3. Form pools: `ceil(N / 8)` pools, S-curve seeded by current standings
+  3. Form pools: `ceil(N / 8)` pools, S-curve seeded in the order recorded in step 1
   4. Run tournament games (1000 games per pool)
   5. Merge standings by win%, assign tier placements top-down
   6. Create new quarter's GitHub tracking issue, write `current_season_issue` to

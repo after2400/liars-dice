@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from game.components.exceptions import SecurityViolation
+from game.components.gamelog import GameLogHandler
 
 project_root = Path(__file__).parent.parent
 
@@ -47,7 +48,7 @@ args = _parse_args()
 
 # --- Logging setup ---
 
-file_handler = logging.FileHandler("gamelog.log", mode="w")
+file_handler = GameLogHandler("gamelog.log", mode="w")
 file_handler.setLevel(logging.DEBUG)
 
 console_handler = logging.StreamHandler()
@@ -103,19 +104,11 @@ if args.players:
     player_names = set(args.players)
     players = [p for p in all_players if type(p).__name__ in player_names]
 elif args.tier:
-    if args.tier in ("PRM", "CH"):
-        # Registered tier players + unregistered challengers (not yet in leaderboard)
-        players = [
-            p
-            for p in all_players
-            if _lb_players.get(type(p).__name__, {}).get("tier") == args.tier
-            or type(p).__name__ not in _lb_players
-        ]
-    else:
-        # L1 and inactive: registered players in that exact tier only
-        players = [
-            p for p in all_players if _lb_players.get(type(p).__name__, {}).get("tier") == args.tier
-        ]
+    # Registered players only: a file in players/ that nobody registered has not been
+    # through registration's checks either.
+    players = [
+        p for p in all_players if _lb_players.get(type(p).__name__, {}).get("tier") == args.tier
+    ]
 else:
     # No tier filter: run everyone in the players/ directory
     players = all_players
@@ -142,5 +135,10 @@ try:
             json.dump(result.wins, f)
 except SecurityViolation as e:
     offender = e.offender or "unknown"
-    print(f"SECURITY_VIOLATION:{offender}", file=sys.stderr)
+    print(f"SECURITY_VIOLATION:{offender}", file=sys.stderr)  # for whoever reads the log
+    if args.results_file:
+        # For the caller, which must not take the name from stderr: players' workers
+        # share it.
+        with open(args.results_file, "w") as f:
+            json.dump({"violation": offender}, f)
     sys.exit(127)

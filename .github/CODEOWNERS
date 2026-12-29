@@ -1,5 +1,6 @@
 # Everything requires owner review by default
 *           @after2400
 
-# Player files are governed by register-player.yml (workflow auto-merges after validation)
+# Player files have no code owner: register-player.yml checks them, and decides whether a
+# maintainer has to merge the PR or it merges by itself (AUTO_MERGE_USERS)
 /players/

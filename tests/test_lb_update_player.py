@@ -103,3 +103,38 @@ def test_player_not_in_leaderboard_warns(tmp_path):
     result = _run(player_file, {"players": {}}, tmp_path)
     assert result.returncode == 0
     assert "WARNING" in result.stdout
+
+
+def test_never_runs_the_player_file(tmp_path):
+    """The sync job holds GitHub credentials, so it may only parse the file."""
+    marker = tmp_path / "marker"
+    player_file = tmp_path / "topper.py"
+    player_file.write_text(
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text('ran')\n"
+        "class Topper:\n"
+        "    name = 'Topper II'\n"
+        "    def algo(self, ctx):\n"
+        "        return None\n"
+    )
+    result = _run(player_file, _base_lb(), tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lb = yaml.safe_load((tmp_path / "leaderboard.yaml").read_text())
+    assert lb["players"]["Topper"]["display_name"] == "Topper II"
+    assert not marker.exists()
+
+
+def test_rejects_unusable_files(tmp_path):
+    """Each kind of unusable file keeps its ERROR line and exit code."""
+    cases = {
+        "broken.py": ("def not valid\n", "Failed to import"),
+        "wrong.py": ("class Other:\n    pass\n", "No class matching wrong found"),
+        "dynamic.py": ("class Dynamic:\n    avatar = str(1)\n", "plain string literal"),
+        "notpython.txt": ("class Notpython:\n    pass\n", "Cannot load"),
+    }
+    for filename, (source, expected) in cases.items():
+        player_file = tmp_path / filename
+        player_file.write_text(source)
+        result = _run(player_file, _base_lb(), tmp_path)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "ERROR: " in result.stdout and expected in result.stdout, result.stdout

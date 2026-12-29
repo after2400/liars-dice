@@ -191,7 +191,9 @@ def test_run_game_with_retry_retries_excluding_offender(monkeypatch):
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
         if len(calls) == 1:
-            return _FakeProc(returncode=127, stderr="SECURITY_VIOLATION:Cheater\n")
+            Path(_results_file_arg(cmd)).write_text(json.dumps({"violation": "Cheater"}))
+            # Players' workers share stderr, so a name found there proves nothing.
+            return _FakeProc(returncode=127, stderr="SECURITY_VIOLATION:Honest\n")
         assert _exclude_arg(cmd) == ["Cheater"], "retry must exclude the detected offender"
         Path(_results_file_arg(cmd)).write_text(json.dumps({"Honest": 4}))
         return _FakeProc(returncode=0)
@@ -211,13 +213,41 @@ def test_run_game_with_retry_gives_up_after_second_violation(monkeypatch):
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
         offender = "Cheater" if len(calls) == 1 else "Cheater2"
-        return _FakeProc(returncode=127, stderr=f"SECURITY_VIOLATION:{offender}\n")
+        Path(_results_file_arg(cmd)).write_text(json.dumps({"violation": offender}))
+        return _FakeProc(returncode=127)
 
     monkeypatch.setattr(utils_mod.subprocess, "run", fake_run)
     wins, offenders = run_game_with_retry(["uv", "run", "python", "-m", "game"], {}, Path("/tmp"))
     assert wins == {}
     assert offenders == ["Cheater", "Cheater2"]
     assert len(calls) == 2  # no third attempt
+
+
+def test_run_game_with_retry_expels_nobody_on_the_word_of_stderr(monkeypatch):
+    import game.season.utils as utils_mod
+
+    monkeypatch.setattr(
+        utils_mod.subprocess,
+        "run",
+        lambda cmd, **kwargs: _FakeProc(returncode=127, stderr="SECURITY_VIOLATION:Honest\n"),
+    )
+    assert run_game_with_retry(["game"], {}, Path("/tmp")) == ({}, [])
+
+
+def test_run_game_with_retry_starts_the_game_without_secrets(monkeypatch):
+    import game.season.utils as utils_mod
+
+    seen = {}
+
+    def fake_run(cmd, env, **kwargs):
+        seen.update(env)
+        Path(_results_file_arg(cmd)).write_text("{}")
+        return _FakeProc()
+
+    monkeypatch.setattr(utils_mod.subprocess, "run", fake_run)
+    env = {"GH_TOKEN": "x", "INNOCENT_LOOKING": "s", "LEADERBOARD_PATH": "lb.yaml", "PATH": "/bin"}
+    run_game_with_retry(["game"], env, Path("/tmp"))
+    assert seen == {"LEADERBOARD_PATH": "lb.yaml", "PATH": "/bin"}
 
 
 def test_run_game_with_retry_ordinary_failure_no_retry(monkeypatch):

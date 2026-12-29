@@ -264,3 +264,43 @@ def test_register_rejects_invalid_avatar(tmp_path):
     rc, out = run_register(str(player_py), lb, tmp_path)
     assert rc == 1, out
     assert "ERROR" in out
+
+
+def _bot_that_leaves_a_marker(marker: Path, class_name: str) -> str:
+    """A player file with ordinary metadata whose module level writes `marker` if run."""
+    return (
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text('ran')\n"
+        f"class {class_name}:\n"
+        "    name = 'Marker Bot'\n"
+        "    def algo(self, ctx):\n"
+        "        return None\n"
+    )
+
+
+def test_register_never_runs_the_player_file(tmp_path):
+    """Registration holds GitHub credentials, so it may only parse the file."""
+    marker = tmp_path / "marker"
+    player_py = tmp_path / "markerbot.py"
+    player_py.write_text(_bot_that_leaves_a_marker(marker, "MarkerBot"))
+    rc, out = run_register(str(player_py), {"total_runs": 0, "players": {}}, tmp_path)
+    assert rc == 0, out
+    lb_result = yaml.safe_load((tmp_path / "leaderboard.yaml").read_text())
+    assert lb_result["players"]["MarkerBot"]["display_name"] == "Marker Bot"
+    assert not marker.exists()
+
+
+def test_register_reports_unusable_files(tmp_path):
+    """Each kind of unusable file keeps its ERROR line and exit code."""
+    cases = {
+        "broken.py": ("def not valid\n", "Failed to import"),
+        "wrong.py": ("class Other:\n    pass\n", "No class matching 'wrong'"),
+        "dynamic.py": ("class Dynamic:\n    name = 'a' + 'b'\n", "plain string literal"),
+        "notpython.txt": ("class Notpython:\n    pass\n", "Cannot load"),
+    }
+    for filename, (source, expected) in cases.items():
+        player_file = tmp_path / filename
+        player_file.write_text(source)
+        rc, out = run_register(str(player_file), {"total_runs": 0, "players": {}}, tmp_path)
+        assert rc == 1, out
+        assert "ERROR: " in out and expected in out, out

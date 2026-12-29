@@ -6,6 +6,7 @@ Environment variables:
   TOP_N             league capacity per tier (default 4)
   LEADERBOARD_PATH  path to leaderboard.yaml (default leaderboard.yaml)
   SUMMARY_FILE      path to write season summary markdown (default season_summary.md)
+  SEASON_PHASE      play or save one half of the run (default: both; see game/season/phase.py)
 
 Tiers run bottom-up: inactive → L1 → CH → PRM.
 A tier is skipped when it has fewer than 2 players.
@@ -31,6 +32,8 @@ _repo_root_str = str(_REPO_ROOT)
 if _repo_root_str not in sys.path:
     sys.path.insert(0, _repo_root_str)
 
+from game.season.phase import season_phase  # noqa: E402
+from game.season.results import LiveGames  # noqa: E402
 from game.season.utils import (  # noqa: E402
     _TIER_LABEL,
     _load_lb,
@@ -39,6 +42,7 @@ from game.season.utils import (  # noqa: E402
     _update_readme,
     expel_player,
     form_pools,
+    remove_from_leaderboard,
     run_game_with_retry,
 )
 
@@ -107,10 +111,18 @@ def run_season(
     lb_path: str,
     summary_file: str,
     readme_path: str = str(_REPO_ROOT / "README.md"),
+    games: LiveGames | None = None,
+    publish: bool = True,
 ) -> None:
-    """Orchestrate a full bottom-up season run and write a markdown summary."""
+    """Orchestrate a full bottom-up season run and write a markdown summary.
+
+    *games* supplies each batch's results, by default by playing it now. With
+    *publish* False, stop once every game is played: no expulsion beyond this
+    leaderboard, no relegations, summary, README or issue comment.
+    """
     from game.components.leaderboard import apply_season_results, settle_relegations
 
+    games = games or LiveGames()
     tier_order = ["inactive", "L1", "CH", "PRM"]
     skipped: list[str] = []
     # Store per-tier results for the summary: tier → wins dict
@@ -144,7 +156,12 @@ def run_season(
                 os.chmod(lb_path, 0o444)
                 for i, pool in enumerate(pools):
                     print(f"  [pool {i + 1}/{n_pools}]: {pool}")
-                    pool_wins, pool_offenders = _run_players(pool, n_games, lb_path)
+                    pool_wins, pool_offenders = games.batch(
+                        f"{tier}/{i}",
+                        pool,
+                        n_games,
+                        lambda pool=pool: _run_players(pool, n_games, lb_path),
+                    )
                     wins.update(pool_wins)
                     offenders.extend(pool_offenders)
             finally:
@@ -153,12 +170,20 @@ def run_season(
             print(f"[run] {tier}: {len(players_in_tier)} players, {n_games} games each …")
             try:
                 os.chmod(lb_path, 0o444)
-                wins, offenders = _run_tier(tier, n_games, top_n, lb_path)
+                wins, offenders = games.batch(
+                    tier,
+                    players_in_tier,
+                    n_games,
+                    lambda tier=tier: _run_tier(tier, n_games, top_n, lb_path),
+                )
             finally:
                 os.chmod(lb_path, 0o644)
 
         for offender in offenders:
-            expel_player(lb_path, offender, _REPO_ROOT, _DRY_RUN)
+            if publish:
+                expel_player(lb_path, offender, _REPO_ROOT, _DRY_RUN)
+            else:
+                remove_from_leaderboard(lb_path, offender)
 
         if not wins:
             print(f"[skip] {tier}: game engine returned no results.")
@@ -170,6 +195,11 @@ def run_season(
         for m in movements:
             print(f"  {m}")
         print(f"[done] {tier}: leaderboard updated.")
+
+    games.finish()
+    if not publish:
+        print("[done] Games played.")
+        return
 
     relegations = settle_relegations(tier_results, top_n, path=lb_path)
     if relegations:
@@ -327,7 +357,16 @@ def main() -> None:
     readme_path = os.environ.get("README_PATH", str(_REPO_ROOT / "README.md"))
 
     print(f"[run_season] n_games={n_games} top_n={top_n} lb={lb_path} summary={summary_file}")
-    run_season(n_games, top_n, lb_path, summary_file, readme_path)
+    with season_phase(lb_path) as phase:
+        run_season(
+            n_games,
+            top_n,
+            phase.lb_path,
+            summary_file,
+            readme_path,
+            games=phase.games,
+            publish=phase.publish,
+        )
 
 
 if __name__ == "__main__":

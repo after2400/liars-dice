@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from game.components.isolation.env import game_environment
+
 
 def _load_lb(path: str) -> dict:
     if os.path.exists(path):
@@ -59,6 +61,16 @@ def next_tournament_monday(today: date | None = None) -> date:
     raise ValueError("No tournament Monday found in next 100 days")
 
 
+def remove_from_leaderboard(lb_path: str, class_name: str) -> bool:
+    """Drop a player's entry; return whether there was one."""
+    data = _load_lb(lb_path)
+    if class_name not in data.get("players", {}):
+        return False
+    del data["players"][class_name]
+    _save_lb(data, lb_path)
+    return True
+
+
 def expel_player(lb_path: str, class_name: str, repo_root: Path, dry_run: bool = False) -> None:
     """Permanently remove a player from the league and delete their source file.
 
@@ -95,16 +107,23 @@ def expel_player(lb_path: str, class_name: str, repo_root: Path, dry_run: bool =
         )
         return
 
-    data = _load_lb(lb_path)
-    if class_name in data.get("players", {}):
-        del data["players"][class_name]
-        _save_lb(data, lb_path)
+    if remove_from_leaderboard(lb_path, class_name):
         print(f"[SECURITY] Expelled {class_name} from league.")
 
     player_file = repo_root / "players" / f"{class_name.lower()}.py"
     if player_file.exists():
         player_file.unlink()
         print(f"[SECURITY] Deleted {player_file}")
+
+
+def _read_offender(results_file: str) -> str | None:
+    """The player the engine named in its results file, or None if it named nobody."""
+    try:
+        with open(results_file) as f:
+            offender = json.load(f)["violation"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return offender if isinstance(offender, str) else None
 
 
 def run_game_with_retry(
@@ -141,15 +160,12 @@ def run_game_with_retry(
             cmd = [*base_cmd, "--results-file", results_file]
             if offenders:
                 cmd += ["--exclude", *offenders]
-            proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(cwd))
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, env=game_environment(env), cwd=str(cwd)
+            )
             print(proc.stdout, end="")
             if proc.returncode != 0:
-                offender = None
-                if proc.returncode == 127:
-                    for line in proc.stderr.splitlines():
-                        if "SECURITY_VIOLATION:" in line:
-                            offender = line.split(":", 1)[1]
-                            break
+                offender = _read_offender(results_file) if proc.returncode == 127 else None
                 if offender:
                     print(f"[CRITICAL] Security violation by {offender}!", file=sys.stderr)
                     offenders.append(offender)

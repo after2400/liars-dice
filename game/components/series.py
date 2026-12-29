@@ -3,6 +3,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from game.components.gamelog import GameLogHandler
 from game.components.isolation.pool import WorkerPool
 from game.components.isolation.readmodel import ReadModelWriter
 from game.components.isolation.seeding import derive_worker_seed
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 # must be sized for the whole series up front.
 #
 # Sized by BOTH n_games and player count — not n_games alone. Both bet/outcome
-# record counts per game AND each outcome's pickled size (its "hands" dict has
+# record counts per game AND each outcome's serialised size (its "hands" dict has
 # one entry per still-active player) scale with roster size, and production
 # callers span a wide range: season.py/tournament.py keep series small (TOP_N=4
 # for PRM/CH, _POOL_MAX=9 for L1 pools), but game/__main__.py's standalone CLI
@@ -54,6 +55,17 @@ _OUTCOME_BYTES_PER_PLAYER = 20  # linear-fit slope ~12.84B/player (measured), ~1
 # Header + stats double-buffer floor — independent of n_games/players (GameStats
 # snapshots are bounded aggregates, not a growing per-game log).
 _READMODEL_BASE_BYTES = 256 * 1024
+
+
+# Playing time per player per series. The per-turn timeout alone would let one slow
+# player stretch a season run past the workflow's time limit. About 6x what the slowest
+# registered player needs (47s for 1000 games in PRM, measured December 2026).
+_MIN_BUDGET_S = 60.0
+_BUDGET_PER_GAME_S = 0.3
+
+
+def _time_budget_s(n_games: int) -> float:
+    return max(_MIN_BUDGET_S, n_games * _BUDGET_PER_GAME_S)
 
 
 def _readmodel_size_bytes(n_games: int, n_players: int) -> int:
@@ -100,7 +112,7 @@ def _require_isolation_specs(players: list) -> list:
 
 
 def _build_worker_configs(
-    players: list, specs: list, readmodel_name: str, replay_seeds: list[int] | None
+    players: list, specs: list, readmodel_name: str, game_seeds: list[int] | None
 ) -> list[WorkerConfig]:
     """One WorkerConfig per player, built ONCE for the whole series.
 
@@ -116,11 +128,11 @@ def _build_worker_configs(
     unaffected (Task 9's in-process/isolated parity invariant for those still
     holds byte-for-byte).
 
-    series_seed is `replay_seeds[0]` when replaying a recorded series (so
-    replay reproduces the same worker RNG trajectory), else a fresh
-    `secrets.randbits(64)` generated once per series.
+    series_seed is `game_seeds[0]` when the series is being recorded or
+    replayed (so replay reproduces the recording's worker RNG trajectory), else
+    a fresh `secrets.randbits(64)` generated once per series.
     """
-    series_seed = replay_seeds[0] if replay_seeds else secrets.randbits(64)
+    series_seed = game_seeds[0] if game_seeds else secrets.randbits(64)
 
     return [
         WorkerConfig(
@@ -154,6 +166,7 @@ def run_series(
     perf: PerfTracker | None = None,
     isolated: bool = True,
     worker_timeout_s: float = 5.0,
+    worker_budget_s: float | None = None,
 ) -> SeriesResult:
     """Runs n_games games between the given players and returns a SeriesResult.
 
@@ -179,6 +192,9 @@ def run_series(
         worker_timeout_s: Per-turn wall-clock budget handed to WorkerPool when
               isolated=True. Placeholder value pending Task 13's perf spike,
               which tunes this for real; ignored when isolated=False.
+        worker_budget_s: Total wall-clock time each player may use over the whole
+              series when isolated=True. Defaults to _time_budget_s(n_games). A
+              player that exceeds it loses its remaining turns.
 
     Returns:
         SeriesResult with wins, stats, and optionally outcomes.
@@ -189,6 +205,13 @@ def run_series(
         raise ValueError("record_seeds and replay_seeds are mutually exclusive")
     if replay_seeds is not None and len(replay_seeds) != n_games:
         raise ValueError(f"replay_seeds length {len(replay_seeds)} != n_games {n_games}")
+
+    # One seed per game, known before the first game runs: the isolated workers
+    # are seeded from it too, so a recording and its replay must agree on it.
+    game_seeds = replay_seeds
+    if record_seeds is not None:
+        game_seeds = [secrets.randbits(64) for _ in range(n_games)]
+        record_seeds.extend(game_seeds)
 
     wins = {type(p).__name__: 0 for p in players}
     bet_history: list[dict] = []
@@ -204,23 +227,21 @@ def run_series(
             # leaking anything for the caller to clean up.
             specs = _require_isolation_specs(players)
             writer = ReadModelWriter(size_bytes=_readmodel_size_bytes(n_games, len(players)))
-            configs = _build_worker_configs(players, specs, writer.name, replay_seeds)
-            pool = WorkerPool(configs, timeout_s=worker_timeout_s)
+            configs = _build_worker_configs(players, specs, writer.name, game_seeds)
+            pool = WorkerPool(
+                configs,
+                timeout_s=worker_timeout_s,
+                time_budget_s=(
+                    _time_budget_s(n_games) if worker_budget_s is None else worker_budget_s
+                ),
+            )
 
         for game_num in range(1, n_games + 1):
-            # Reset file logs so gamelog.log reflects only the current game
+            # Reset gamelog.log so it reflects only the current game. Only our own
+            # handler: other FileHandlers on the root logger aren't ours to truncate.
             for handler in logging.root.handlers:
-                if isinstance(handler, logging.FileHandler):
-                    handler.stream.seek(0)
-                    handler.stream.truncate(0)
-
-            if replay_seeds is not None:
-                _seed: int | None = replay_seeds[game_num - 1]
-            elif record_seeds is not None:
-                _seed = secrets.randbits(64)
-                record_seeds.append(_seed)
-            else:
-                _seed = None
+                if isinstance(handler, GameLogHandler):
+                    handler.reset()
 
             winner = game_orchestrator(
                 players,
@@ -229,7 +250,7 @@ def run_series(
                 outcomes=outcomes,
                 stats=stats,
                 tier=tier,
-                seed=_seed,
+                seed=game_seeds[game_num - 1] if game_seeds is not None else None,
                 perf=perf,
                 pool=pool,
                 writer=writer,
