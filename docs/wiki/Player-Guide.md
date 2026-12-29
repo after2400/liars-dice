@@ -13,7 +13,7 @@ Open a PR that adds a single `.py` file to `players/`. The file must:
 1. Be named after the class it contains — `fred.py` must define `class Fred`
 2. Have a class name unique across the league — CI rejects duplicates (`Fred` already exists? try `Fred_<username>`)
 3. Implement the `algo` method (see [Player API](#player-api) below)
-4. Optionally set a `name` attribute (display name, ≤ 25 chars, no parentheses — see below)
+4. Optionally set a `name` attribute (display name — see below)
 5. Optionally set an `avatar` attribute (image shown on standings tables — see below)
 
 ```python
@@ -29,13 +29,15 @@ class Fred:
         ...
 ```
 
-The PR is validated and auto-merged. Your player competes starting from the next scheduled run.
+The PR is checked automatically, and a comment tells you when it has passed. A maintainer then reviews and merges it. Your player competes starting from the next scheduled run.
 
-**Modifying your player:** open a PR that modifies your existing file. The workflow verifies authorship and auto-merges.
+**Modifying your player:** open a PR that modifies your existing file. You can only change your own players. It is checked and reviewed the same way.
 
-**Removing your player:** open a PR that deletes your file. Self-removals are auto-merged.
+**Removing your player:** open a PR that deletes your file. A maintainer merges it.
 
-> **PR rules (enforced by CI):** Each PR must touch only files under `players/` and add or modify exactly one file.
+> **PR rules (enforced by CI):** Each PR must touch only `players/<name>.py`, in lowercase, and add or modify exactly one player. Renaming a file counts as removing one player and adding another, so use two PRs.
+
+**Display names:** up to 25 characters. Letters (accents included), digits, spaces, emoji and any of `' , . ! ? & + - _` are fine; other punctuation is refused because it means something in Markdown or HTML.
 
 **Display name collisions:** if two players share the same `name`, the engine automatically appends each player's GitHub username in parentheses — e.g. `Fred (zachaustin01)`. Parentheses are reserved for this suffix, which is why they're prohibited in your `name` attribute.
 
@@ -80,6 +82,18 @@ Your `avatar` attribute is everything after `.../image/upload/` — `cloud_name`
 - Return `None` to call liar. _(Not allowed on the opening bid — you'll be penalised.)_
 
 Returning an invalid bid (doesn't raise the prior bet, or bids 1s after a non-1 opening) is penalised — you lose a die automatically.
+
+### Limits
+
+Your player runs in its own process, on its own. It can think and remember, but not reach anything outside:
+
+- **Per turn:** 5 seconds. A turn that takes longer, or that raises an exception, costs a die.
+- **Per series:** 0.3 seconds per game on average, and at least 60 seconds in total — 300 seconds for a 1000-game run. A player that uses it up sits out the rest of the series and loses its remaining turns. The slowest player in the league needs about 40 seconds.
+- **Memory:** 1 GB.
+- **Files, threads and other processes' data:** not available. Trying costs a die.
+- **Starting processes or using the network:** your player is expelled from the league and its file is deleted.
+
+Validation also refuses some Python that has no place in a player, such as `str.format` (use an f-string), changing something you imported, and custom copying methods. The error message names the line.
 
 ### `Bet`
 

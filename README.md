@@ -1,6 +1,6 @@
 # Liar's Dice League
 
-A Python engine for running Liar's Dice games between algorithmic players. Players compete in a tiered league — submit a PR to join, and a weekly scheduled run plays the games and updates standings (extra runs trigger automatically when a player file changes).
+A Python engine for running Liar's Dice games between algorithmic players. Players compete in a tiered league — submit a PR to join, and a weekly scheduled run plays the games and updates standings (an extra run follows when a new player joins).
 
 _This project is based on the foundational work and initial implementation by [Zach Austin](https://github.com/zachaustin01)._
 
@@ -90,29 +90,39 @@ Interested in competing? **[Visit the Wiki](https://github.com/after2400/liars-d
 <!-- leaderboard-end -->
 <!-- prettier-ignore-end -->
 
-_Updated weekly (Mondays at 9am UTC) or whenever a player file is added/modified. Full history in the [season tracking issue](https://github.com/after2400/liars-dice/issues/4)._
+_Updated weekly (Mondays at 9am UTC) or when a player is added. Full history in the [season tracking issue](https://github.com/after2400/liars-dice/issues/4)._
 
 ---
 
 ## How It Works
 
-Two workflows replace the old per-PR game model:
+Three workflows run the league:
 
-**`register-player.yml`** — triggered when a PR touches `players/`
+**`register-player.yml`** — triggered by every PR
 
-- Validates the player file (class name matches filename, display name ≤ 25 chars)
-- Registers the player in `leaderboard.yaml` at the appropriate entry tier
-- Commits the leaderboard update and auto-merges the PR
-- No games run immediately
+- Checks that the PR only adds, updates or removes the author's own player, and validates the player file
+- Comments once the checks have passed; a maintainer then reviews and merges the PR. If the player's code changes after that, it asks for a new review
+- PRs from accounts in the `AUTO_MERGE_USERS` repository variable merge by themselves once the checks pass
+
+**`update-leaderboard.yml`** — triggered when a player PR is merged
+
+- Registers a new player in `leaderboard.yaml` at the appropriate entry tier and starts a season run; syncs or removes the entry of a changed or deleted player
 
 **`run-season.yml`** — cron fires daily at 9am UTC; a guard job decides whether to actually run
 
-- Runs on Mondays (weekly cadence) or when any `players/*.py` file was added/modified in the last 24h; `workflow_dispatch` always runs
+- Runs on Mondays (weekly cadence), or on another day if a player was added since the last run; `workflow_dispatch` always runs
+- One job plays the games, without any credentials. Another works out the standings from the results and saves them, without running any player
 - Plays `N_GAMES` (default 1000) games in each active tier, bottom-up: `inactive → L1 → CH → PRM`
 - Promotions and relegations are applied between tiers (so a player promoted from L1 can compete in CH the same day)
 - Commits the updated leaderboard and posts a summary to the season tracking issue
 
 A tier is skipped if it has fewer than 2 players.
+
+### Maintainer settings
+
+**Trusted accounts.** `AUTO_MERGE_USERS` (Settings → Secrets and variables → Actions → Variables) lists the accounts whose player PRs merge without a review, as `username:id` separated by commas, e.g. `octocat:583231`. The ID is the `id` field at `https://api.github.com/users/<username>`; it is needed because a username can change hands. Entries without one are ignored. If the variable is empty or missing, every player PR waits for a review.
+
+**Rehearsing a season.** Start `run-season.yml` by hand with `dry_run` ticked to play a full season without saving or posting anything. Set `today` to rehearse another date, e.g. the first Monday of a quarter for the tournament. The standings appear in the run's summary. Rehearsals can run on any branch, real runs only on `main`.
 
 ---
 
@@ -152,6 +162,8 @@ game/
     utils.py           # player loader
   season/
     utils.py           # shared helpers: _load_lb, _save_lb, date/quarter utilities
+    phase.py           # which half of a season run this is: play, save or both
+    results.py         # carries game results from play to save, and checks them
   simulation/
     quarter.py         # simulate a full quarter locally (uv run python -m game.simulation.quarter)
 
@@ -160,18 +172,18 @@ players/               # one .py file per player — see full list on GitHub
 
 .github/
   workflows/
-    register-player.yml      # PR validation, registration, auto-merge
-    run-monday.yml           # weekly/conditional season runner (guard + run jobs)
-    update-leaderboard.yml   # updates README standings on player file changes
-    guard-non-player-prs.yml # blocks non-admin non-player PRs from auto-merge
+    register-player.yml      # player PR checks, review request or auto-merge
+    run-season.yml           # weekly/conditional season runner (guard + play + save jobs)
+    update-leaderboard.yml   # updates leaderboard.yaml on player file changes
+    guard-non-player-prs.yml # rejects mixed PRs, and non-player PRs from non-admins
+    tests.yml                # engine test suite on PRs
     release.yml              # PSR — bumps version, regenerates CHANGELOG, creates GitHub Release
     lint.yml                 # ruff + commitlint on push/PR
   scripts/
     register_player.py   # validates player file, writes leaderboard entry
     run_season.py        # bottom-up tier runner, writes season summary
     reset_season.py      # quarterly tournament reset and pool runner
-    lb_owner.py          # looks up github_username by class name
-    lb_has_player.py     # checks whether a class name is registered
+    check_player_pr.py   # decides what happens to a player PR (reject / review / merge)
     lb_delete.py         # removes players from leaderboard by file path
     lb_update_player.py  # validates and updates display_name/avatar on modification
 

@@ -22,6 +22,7 @@
 | `N_GAMES`          | 1000             | Games per tier/pool per run                                                            |
 | `TOP_N`            | 4                | League capacity per tier (PRM/CH)                                                      |
 | `LEADERBOARD_PATH` | leaderboard.yaml | Path to the leaderboard file                                                           |
+| `SEASON_PHASE`     | (both)           | `play` or `save`: run one half of a season, see `game/season/phase.py`. Set by CI only |
 
 **Key scripts** (in `.github/scripts/` unless noted):
 
