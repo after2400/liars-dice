@@ -130,6 +130,20 @@ just clean                                          # restores leaderboard.yaml 
 just clean .claude/worktrees/my-worktree            # clean a specific worktree
 ```
 
+## Branch names
+
+A branch name starts with the version bump its PR is meant to cause, then a short capture of what the branch is:
+
+| Prefix      | Bump  | PR title type                              |
+| ----------- | ----- | ------------------------------------------ |
+| `breaking/` | major | any type with `!`, e.g. `feat(engine)!: …` |
+| `feature/`  | minor | `feat`                                     |
+| `fix/`      | patch | `fix`, `perf`                              |
+
+For example, `fix/security-hardening`. Rename a branch that a tool named otherwise (e.g. `claude/…`) before opening its PR. The PR title is what sets the bump, so keep the two in step. Work that bumps nothing (`docs`, `ci`, `chore`, …) goes under `fix/`.
+
+`guard-non-player-prs.yml` rejects other names. PRs that only touch `players/` are exempt: they never bump the version.
+
 ## Commits
 
 Before writing a commit message, check:

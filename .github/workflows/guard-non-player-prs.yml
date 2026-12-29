@@ -20,6 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          BRANCH: ${{ github.head_ref }}
         run: |
           git fetch origin main
           all_changed=$(git diff --no-renames --name-only origin/main HEAD)
@@ -41,6 +42,13 @@ jobs:
             if [ "$is_admin" != "true" ]; then
               gh pr comment ${{ github.event.pull_request.number }} \
                 --body "❌ This PR modifies files outside \`players/\`. Only admins may change other parts of the repository. Files: $(echo "$non_player_files" | tr '\n' ' ')"
+              exit 1
+            fi
+
+            # Rule 3: The branch name says which version bump is meant (see CLAUDE.md).
+            # Player PRs never bump the version, so they can use any name.
+            if [[ ! "$BRANCH" =~ ^(feature|fix|breaking)/. ]]; then
+              echo "::error::Branch names must start with feature/, fix/ or breaking/, e.g. fix/security-hardening."
               exit 1
             fi
 

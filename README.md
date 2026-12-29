@@ -175,7 +175,7 @@ players/               # one .py file per player — see full list on GitHub
     register-player.yml      # player PR checks, review request or auto-merge
     run-season.yml           # weekly/conditional season runner (guard + play + save jobs)
     update-leaderboard.yml   # updates leaderboard.yaml on player file changes
-    guard-non-player-prs.yml # rejects mixed PRs, and non-player PRs from non-admins
+    guard-non-player-prs.yml # rejects mixed PRs, non-player PRs from non-admins, and bad branch names
     tests.yml                # engine test suite on PRs
     release.yml              # PSR — bumps version, regenerates CHANGELOG, creates GitHub Release
     lint.yml                 # ruff + commitlint on push/PR
