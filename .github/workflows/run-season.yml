@@ -3,7 +3,7 @@ run-name: ${{ inputs.dry_run && 'Season rehearsal' || 'Run Season' }}
 
 on:
   schedule:
-    - cron: "0 9 * * *" # 9am UTC every day
+    - cron: "0 9 * * *" # 9am UTC every day; `guard` relies on the hour
   workflow_dispatch:
     inputs:
       force_tournament:
@@ -77,8 +77,10 @@ jobs:
             exit 0
           fi
 
-          now=${TODAY:-now}
-          DOW=$(date -d "$now" +%u)
+          # GitHub starts scheduled runs hours late, at times after midnight. What counts
+          # is the day the run was due: until 9am UTC, that is still the day before.
+          day=$(date -d "${TODAY:-9 hours ago}" +%F)
+          DOW=$(date -d "$day" +%u)
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$DOW" != "1" ]; then
             # Non-Monday: only run if new players joined since the last successful run
             if ! last_run=$(gh run list --workflow=run-season.yml --branch=main \
@@ -113,9 +115,9 @@ jobs:
           # boolean, which actually ran the real tournament reset as a side
           # effect and silently fell back to "season" on any failure.)
           IS_TOURNAMENT=false
-          case "$(date -d "$now" +%-m)" in
+          case "$(date -d "$day" +%-m)" in
             1|4|7|10)
-              if [ "$DOW" = "1" ] && [ "$(date -d "$now" +%-d)" -le 7 ]; then
+              if [ "$DOW" = "1" ] && [ "$(date -d "$day" +%-d)" -le 7 ]; then
                 IS_TOURNAMENT=true
               fi
               ;;
