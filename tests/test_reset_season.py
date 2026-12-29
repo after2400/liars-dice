@@ -279,6 +279,7 @@ def test_consecutive_quarters_each_run_their_own_tournament(tmp_path, monkeypatc
         return {n: 100 - strongest_first.index(n) for n in pool}, []
 
     monkeypatch.setattr(mod, "_run_pool", fake_run_pool)
+    monkeypatch.setattr(mod, "find_issue", lambda title: None)
     monkeypatch.setattr(mod, "_gh_create_issue", lambda t, repo: issues.append(t) or len(issues))
     monkeypatch.setattr(mod, "_gh_post_comment", lambda issue, body_file, repo: None)
 
@@ -490,6 +491,7 @@ def test_create_season_issue_writes_issue_number(tmp_path, monkeypatch):
     """create_season_issue() stores the new issue number in leaderboard.yaml."""
     mod = _load()
     monkeypatch.setenv("GH_REPO", "owner/repo")
+    monkeypatch.setattr(mod, "find_issue", lambda title: None)
     monkeypatch.setattr(mod, "_gh_create_issue", lambda title, repo: 42)
     monkeypatch.setattr(mod, "_gh_post_comment", lambda issue, body_file, repo: None)
 
