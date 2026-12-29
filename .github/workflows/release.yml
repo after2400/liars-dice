@@ -11,6 +11,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: # LEADERBOARD_PAT is kept there, for runs on main only
+      name: leaderboard
+      deployment: false
     concurrency: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

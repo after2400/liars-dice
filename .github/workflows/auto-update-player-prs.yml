@@ -8,6 +8,9 @@ on:
 jobs:
   update:
     runs-on: ubuntu-latest
+    environment: # LEADERBOARD_PAT is kept there, for runs on main only
+      name: leaderboard
+      deployment: false
     permissions:
       contents: write
       pull-requests: write

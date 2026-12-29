@@ -165,6 +165,10 @@ jobs:
   save:
     needs: [guard, play]
     runs-on: ubuntu-latest
+    environment: # LEADERBOARD_PAT is kept there, for runs on main only
+      # A rehearsal may run on any branch. It doesn't need the token, so it names none.
+      name: ${{ !inputs.dry_run && 'leaderboard' || '' }}
+      deployment: false
     timeout-minutes: 15
     permissions:
       contents: read
