@@ -4,6 +4,7 @@ import importlib.util
 from datetime import date
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).parent.parent
@@ -343,6 +344,25 @@ def test_run_pools_stores_results(tmp_path, monkeypatch):
     assert set(wins.keys()) == {"Alice", "Bruno", "Cleo"}
 
 
+def test_failed_pool_leaves_the_tournament_to_be_played_again(tmp_path, monkeypatch):
+    mod = _load()
+    players = [f"P{i}" for i in range(9)]  # two pools
+    path = tmp_path / "lb.yaml"
+    path.write_text(yaml.dump(_make_lb({name: _player("PRM") for name in players})))
+    mod.zero_stats(str(path), quarter="2027-Q1")
+    monkeypatch.setattr(
+        mod, "_run_pool", lambda pool, *_: ({} if "P1" in pool else {pool[0]: 10}, [])
+    )
+
+    with pytest.raises(RuntimeError, match="has no result"):
+        mod.run_pools(str(path), n_games=10)
+    assert "pool_results" not in yaml.safe_load(path.read_text())["tournament_state"]
+
+    monkeypatch.setattr(mod, "_run_pool", lambda pool, *_: ({pool[0]: 10}, []))
+    mod.run_pools(str(path), n_games=10)
+    assert len(yaml.safe_load(path.read_text())["tournament_state"]["pool_results"]) == 2
+
+
 def test_run_pools_is_idempotent(tmp_path, monkeypatch):
     """run_pools() skips if pool_results already present."""
     mod = _load()
@@ -376,9 +396,7 @@ def test_run_pools_expels_security_violation_offender(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "_REPO_ROOT", fake_repo)
 
     def fake_run_pool(pool, n_games, lb_path):
-        if "Cheater" in pool:
-            return {}, ["Cheater"]
-        return {p: 1 for p in pool}, []
+        return {p: 1 for p in pool if p != "Cheater"}, ["Cheater"]
 
     monkeypatch.setattr(mod, "_run_pool", fake_run_pool)
 

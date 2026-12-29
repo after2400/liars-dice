@@ -90,7 +90,7 @@ Interested in competing? **[Visit the Wiki](https://github.com/after2400/liars-d
 <!-- leaderboard-end -->
 <!-- prettier-ignore-end -->
 
-_Updated weekly (Mondays at 9am UTC) or when a player is added. Full history in the [season tracking issue](https://github.com/after2400/liars-dice/issues/4)._
+_Updated every Monday, or when a player is added. Full history in the [season tracking issue](https://github.com/after2400/liars-dice/issues/4)._
 
 ---
 
@@ -108,9 +108,10 @@ Three workflows run the league:
 
 - Registers a new player in `leaderboard.yaml` at the appropriate entry tier and starts a season run; syncs or removes the entry of a changed or deleted player
 
-**`run-season.yml`** — cron fires daily at 9am UTC; a guard job decides whether to actually run
+**`run-season.yml`** — due daily at 9am UTC, though GitHub often starts it hours later; a guard job decides whether to actually run
 
-- Runs on Mondays (weekly cadence), or on another day if a player was added since the last run; `workflow_dispatch` always runs
+- Plays a season every Monday, or on another day if a player was added since the last run; `workflow_dispatch` always runs
+- If Monday's run is dropped, fails or starts a day late, the next run catches up. Likewise, the first run of a new quarter (from its first Monday on) plays the tournament, however late it is
 - One job plays the games, without any credentials. Another works out the standings from the results and saves them, without running any player
 - Plays `N_GAMES` (default 1000) games in each active tier, bottom-up: `inactive → L1 → CH → PRM`
 - Promotions and relegations are applied between tiers (so a player promoted from L1 can compete in CH the same day)

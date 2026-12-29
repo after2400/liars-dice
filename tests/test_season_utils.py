@@ -205,22 +205,38 @@ def test_run_game_with_retry_retries_excluding_offender(monkeypatch):
     assert len(calls) == 2
 
 
-def test_run_game_with_retry_gives_up_after_second_violation(monkeypatch):
+def test_run_game_with_retry_plays_on_without_two_offenders(monkeypatch):
+    import game.season.utils as utils_mod
+
+    def fake_run(cmd, **kwargs):
+        excluded = _exclude_arg(cmd) if "--exclude" in cmd else []
+        left = [name for name in ("Cheater", "Cheater2") if name not in excluded]
+        result = {"violation": left[0]} if left else {"Honest": 6, "Fair": 4}
+        Path(_results_file_arg(cmd)).write_text(json.dumps(result))
+        return _FakeProc(returncode=127 if left else 0)
+
+    monkeypatch.setattr(utils_mod.subprocess, "run", fake_run)
+    wins, offenders = run_game_with_retry(["uv", "run", "python", "-m", "game"], {}, Path("/tmp"))
+    assert wins == {"Honest": 6, "Fair": 4}
+    assert offenders == ["Cheater", "Cheater2"]
+
+
+def test_run_game_with_retry_gives_up_on_a_third_violation(monkeypatch):
     import game.season.utils as utils_mod
 
     calls = []
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
-        offender = "Cheater" if len(calls) == 1 else "Cheater2"
+        offender = f"Cheater{len(calls)}"
         Path(_results_file_arg(cmd)).write_text(json.dumps({"violation": offender}))
         return _FakeProc(returncode=127)
 
     monkeypatch.setattr(utils_mod.subprocess, "run", fake_run)
     wins, offenders = run_game_with_retry(["uv", "run", "python", "-m", "game"], {}, Path("/tmp"))
     assert wins == {}
-    assert offenders == ["Cheater", "Cheater2"]
-    assert len(calls) == 2  # no third attempt
+    assert offenders == ["Cheater1", "Cheater2"]  # save would refuse a third
+    assert len(calls) == 3
 
 
 def test_run_game_with_retry_expels_nobody_on_the_word_of_stderr(monkeypatch):
