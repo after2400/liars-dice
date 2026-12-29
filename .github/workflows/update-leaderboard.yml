@@ -22,14 +22,15 @@ jobs:
   update-leaderboard:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           token: ${{ secrets.LEADERBOARD_PAT }}
           fetch-depth: 2
 
-      - uses: astral-sh/setup-uv@v8.2.0
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
         with:
           python-version: "3.11"
+          enable-cache: false # this job holds credentials
 
       - name: Install dependencies
         run: uv sync --no-install-project
@@ -43,37 +44,46 @@ jobs:
         run: |
           set -euo pipefail
 
-          added=$(git diff --name-only --diff-filter=A HEAD~1 HEAD -- 'players/*.py' || true)
-          modified=$(git diff --name-only --diff-filter=M HEAD~1 HEAD -- 'players/*.py' || true)
-          deleted=$(git diff --name-only --diff-filter=D HEAD~1 HEAD -- 'players/*.py' || true)
+          # The merged PR this push came from, if any
+          pr=$(gh api "repos/${REPOSITORY}/commits/${COMMIT_SHA}/pulls" \
+            --jq '[.[] | select(.merge_commit_sha == env.COMMIT_SHA)][0] // empty' || true)
+
+          # A rename counts as one player deleted and one added
+          changed() {
+            git diff --no-renames --name-only --diff-filter="$1" HEAD~1 HEAD -- 'players/*.py'
+          }
+          added=$(changed A)
+          modified=$(changed M)
+          deleted=$(changed D)
 
           if [ -n "$added" ]; then
             echo "player_added=true" >> "$GITHUB_OUTPUT"
-            # Resolve the PR author from the merge commit
-            actor=$(gh api "repos/${REPOSITORY}/commits/${COMMIT_SHA}/pulls" \
-              --jq '.[0].user.login' 2>/dev/null || echo "")
-            if [ -z "$actor" ]; then
-              # Fallback: parse PR number from squash commit message (e.g. "Add Eva (#6)")
-              pr_number=$(git log -1 --pretty=%s | grep -oE '#[0-9]+' | tr -d '#' | head -1 || echo "")
+            author=$(jq -r '.user.login // empty' <<< "$pr")
+            if [ -z "$author" ]; then
+              # Fallback: the PR number GitHub puts at the end of a squash commit's title
+              pr_number=$(git log -1 --pretty=%s | sed -nE 's/^.*\(#([0-9]+)\)$/\1/p')
               if [ -n "$pr_number" ]; then
-                actor=$(gh api "repos/${REPOSITORY}/pulls/${pr_number}" \
-                  --jq '.user.login' 2>/dev/null || echo "unknown")
-              else
-                actor="unknown"
+                author=$(gh api "repos/${REPOSITORY}/pulls/${pr_number}" --jq '.user.login' || true)
               fi
             fi
-            PLAYER_FILE="$added" GITHUB_USERNAME="$actor" \
-              uv run python .github/scripts/register_player.py
           fi
 
-          if [ -n "$modified" ]; then
-            uv run python .github/scripts/lb_update_player.py "$modified"
-          fi
-
+          # Deletions first, so that a renamed player's old entry is out of the way
           if [ -n "$deleted" ]; then
             mapfile -t deleted_files <<< "$deleted"
             uv run python .github/scripts/lb_delete.py "${deleted_files[@]}"
           fi
+
+          while IFS= read -r player_file; do
+            [ -z "$player_file" ] && continue
+            PLAYER_FILE="$player_file" GITHUB_USERNAME="${author:-unknown}" \
+              uv run python .github/scripts/register_player.py
+          done <<< "$added"
+
+          while IFS= read -r player_file; do
+            [ -z "$player_file" ] && continue
+            uv run python .github/scripts/lb_update_player.py "$player_file"
+          done <<< "$modified"
 
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
@@ -83,11 +93,12 @@ jobs:
             git push
           fi
 
-          # Delete the source PR branch (auto-delete doesn't fire for bot merges)
-          branch=$(gh api "repos/${REPOSITORY}/commits/${COMMIT_SHA}/pulls" \
-            --jq '.[0].head.ref' 2>/dev/null || echo "")
+          # Delete the source PR branch (auto-delete doesn't fire for bot merges). Only if
+          # it is in this repository: a fork's branch may share its name with one of ours.
+          branch=$(jq -r --arg repo "$REPOSITORY" \
+            'select(.head.repo.full_name == $repo) | .head.ref' <<< "$pr")
           if [ -n "$branch" ] && [ "$branch" != "main" ]; then
-            gh api "repos/${REPOSITORY}/git/refs/heads/${branch}" --method DELETE 2>/dev/null || true
+            gh api "repos/${REPOSITORY}/git/refs/heads/${branch}" --method DELETE || true
           fi
 
       - name: Trigger season run for new player

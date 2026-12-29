@@ -1,4 +1,5 @@
 name: Run Season
+run-name: ${{ inputs.dry_run && 'Season rehearsal' || 'Run Season' }}
 
 on:
   schedule:
@@ -9,53 +10,88 @@ on:
         description: "Force a quarterly tournament reset regardless of date"
         type: boolean
         default: false
+      dry_run:
+        description: "Rehearse: play and work out the results, but save and post nothing"
+        type: boolean
+        default: false
+      today:
+        description: "Rehearse as if it were this date (YYYY-MM-DD)"
+        type: string
+        default: ""
 
 concurrency:
-  group: leaderboard-write
+  # A rehearsal writes nothing, so it needn't wait for the others or hold them up.
+  group: ${{ inputs.dry_run && 'season-rehearsal' || 'leaderboard-write' }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  issues: write
-  actions: read
+permissions: {}
 
+env:
+  PYTHONPATH: .
+  N_GAMES: ${{ vars.N_GAMES || '1000' }}
+  TODAY: ${{ inputs.dry_run && inputs.today || '' }}
+
+# Players' code runs in `play`, which holds no credentials and changes nothing. `save`
+# holds them and never runs a player. See game/season/results.py.
 jobs:
   guard:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       mode: ${{ steps.decide.outputs.mode }}
+      sha: ${{ steps.decide.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.ref }} # its latest commit, which may be newer than this run
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Decide mode
         id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_TOURNAMENT: ${{ inputs.force_tournament }}
+          REQUESTED_DATE: ${{ inputs.today }}
         run: |
-          if [ "${{ inputs.force_tournament }}" = "true" ]; then
+          # Both other jobs work on this commit, so they see the same leaderboard.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+          if [ "$DRY_RUN" != "true" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Only a rehearsal (dry_run) may run on another branch than main."
+              exit 1
+            fi
+            if [ -n "$REQUESTED_DATE" ]; then
+              echo "::error::'today' is for rehearsals (dry_run) only."
+              exit 1
+            fi
+          fi
+
+          if [ "$FORCE_TOURNAMENT" = "true" ]; then
             echo "mode=tournament" >> "$GITHUB_OUTPUT"
             echo "force_tournament=true → tournament mode"
             exit 0
           fi
 
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "mode=season" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          DOW=$(date +%u)
-          if [ "$DOW" != "1" ]; then
+          now=${TODAY:-now}
+          DOW=$(date -d "$now" +%u)
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$DOW" != "1" ]; then
             # Non-Monday: only run if new players joined since the last successful run
-            last_run=$(gh run list --workflow=run-season.yml --limit=10 \
-              --json conclusion,createdAt \
-              --jq '[.[] | select(.conclusion == "success")] | .[0].createdAt // empty' \
-              2>/dev/null || echo "")
-            if [ -n "$last_run" ]; then
-              since="$last_run"
-            else
-              since="48 hours ago"
+            if ! last_run=$(gh run list --workflow=run-season.yml --branch=main \
+              --status=success --limit=20 --json createdAt,displayTitle \
+              --jq '[.[] | select(.displayTitle != "Season rehearsal")] | .[0].createdAt // empty'); then
+              echo "::warning::Could not look up the last run, see the error above."
+              last_run=""
             fi
-            if git log --since="$since" --name-only --pretty=format: -- 'players/*.py' | grep -q '\.py$'; then
+            since="${last_run:-48 hours ago}"
+            echo "Looking for players added since: $since"
+            added=$(git log --since="$since" --no-renames --diff-filter=A --name-only \
+              --pretty=format: -- 'players/*.py')
+            if [ -n "$added" ]; then
               echo "mode=season" >> "$GITHUB_OUTPUT"
               echo "New player(s) since last run — running season."
             else
@@ -65,23 +101,23 @@ jobs:
             exit 0
           fi
 
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ] && [ -z "$TODAY" ]; then
+            # Started by hand, or for a new player
+            echo "mode=season" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # Mirrors game/season/utils.py::is_tournament_monday() as a pure date
           # check — no interpreter/dependency startup, no swallowed failures.
           # (Previously this exec'd the whole of reset_season.py just to read a
           # boolean, which actually ran the real tournament reset as a side
           # effect and silently fell back to "season" on any failure.)
-          MONTH=$(date +%-m)
-          DAY=$(date +%-d)
-          case "$MONTH" in
+          IS_TOURNAMENT=false
+          case "$(date -d "$now" +%-m)" in
             1|4|7|10)
-              if [ "$DAY" -le 7 ]; then
+              if [ "$DOW" = "1" ] && [ "$(date -d "$now" +%-d)" -le 7 ]; then
                 IS_TOURNAMENT=true
-              else
-                IS_TOURNAMENT=false
               fi
-              ;;
-            *)
-              IS_TOURNAMENT=false
               ;;
           esac
 
@@ -90,56 +126,94 @@ jobs:
             echo "Tournament Monday detected."
           else
             echo "mode=season" >> "$GITHUB_OUTPUT"
-            echo "Regular Monday season run."
+            echo "Regular season run."
           fi
 
-  run:
+  play:
     needs: guard
     if: needs.guard.outputs.mode != 'skip'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-
-    env:
-      PYTHONPATH: .
-      N_GAMES: ${{ vars.N_GAMES || '1000' }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
-
+    permissions:
+      contents: read
+    outputs:
+      results: ${{ steps.play.outputs.results }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          token: ${{ secrets.LEADERBOARD_PAT }}
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v8.2.0
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
         with:
           python-version: "3.11"
+          enable-cache: false # shared with jobs that hold credentials
 
       - name: Install dependencies
         run: uv sync --no-install-project
 
-      - name: Run tournament reset
-        if: needs.guard.outputs.mode == 'tournament'
-        run: uv run python .github/scripts/reset_season.py
+      - name: Play the games
+        id: play
+        env:
+          SCRIPT: ${{ needs.guard.outputs.mode == 'tournament' && 'reset_season.py' || 'run_season.py' }}
+          SEASON_PHASE: play
+          SEASON_RESULTS: ${{ runner.temp }}/results.json
+        run: |
+          uv run python ".github/scripts/$SCRIPT"
+          echo "results=$(cat "$SEASON_RESULTS")" >> "$GITHUB_OUTPUT"
 
-      - name: Run regular season
-        if: needs.guard.outputs.mode == 'season'
-        run: uv run python .github/scripts/run_season.py
+  save:
+    needs: [guard, play]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      DRY_RUN: ${{ inputs.dry_run && 'true' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ inputs.dry_run && github.token || secrets.LEADERBOARD_PAT }}
+
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        with:
+          python-version: "3.11"
+          enable-cache: false
+
+      - name: Install dependencies
+        run: uv sync --no-install-project
+
+      - name: Work out and post the standings
+        env:
+          SCRIPT: ${{ needs.guard.outputs.mode == 'tournament' && 'reset_season.py' || 'run_season.py' }}
+          SEASON_PHASE: save
+          SEASON_RESULTS: ${{ needs.play.outputs.results }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          uv run python ".github/scripts/$SCRIPT"
+          cat season_summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit leaderboard update
         run: |
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          # players/ is included so an expelled offender's deleted source file
-          # (see _expel_player in run_season.py) actually gets committed —
-          # otherwise it reappears as an "unregistered challenger" on every
-          # subsequent PRM/CH run once it drops out of leaderboard.yaml.
-          git add leaderboard.yaml README.md players/
-          if ! git diff --cached --quiet; then
-            git commit -m "ci: update leaderboard [skip ci]"
-            if [ -z "${DRY_RUN:-}" ]; then
-              git pull --rebase
-              git push
-            else
-              echo "[dry-run] skipping git push"
-            fi
+          git add leaderboard.yaml README.md
+          # An expelled player's file goes too (see expel_player in game/season/utils.py),
+          # or it would stay behind without an entry in the leaderboard. Only deletions:
+          # a season never changes a player.
+          git ls-files --deleted -z -- 'players/*.py' | xargs -0 -r git rm --cached --quiet --
+          if git diff --cached --quiet; then
+            exit 0
           fi
+          git commit -m "ci: update leaderboard [skip ci]"
+          if [ -n "$DRY_RUN" ]; then
+            echo "[dry-run] would push:"
+            git show --stat --format=
+            exit 0
+          fi
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"

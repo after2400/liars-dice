@@ -1,250 +1,184 @@
 name: Register Player
 
+# Runs with this repository's own code and secrets, also for PRs from forks. So every
+# job works from a checkout of the base branch and reads the PR as data only. The one
+# place that runs a contributor's code is `validate`, which has nothing worth taking.
 on:
   pull_request_target:
     branches: [main]
 
+permissions: {}
+
 env:
   PYTHONPATH: .
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  # The PR's author, not github.actor: that is whoever caused this particular run.
+  AUTHOR: ${{ github.event.pull_request.user.login }}
+  AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+  SENDER: ${{ github.event.sender.login }}
+  SENDER_ID: ${{ github.event.sender.id }}
+  REPO_OWNER: ${{ github.repository_owner }}
+  AUTO_MERGE_USERS: ${{ vars.AUTO_MERGE_USERS }}
 
 jobs:
   validate:
-    # Executes contributor code (game.validate imports the player file).
-    # GH_TOKEN is NOT exposed to the validation step — only to the separate
-    # comment step — to prevent secret leakage via malicious fork code.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
-    if: github.actor != 'github-actions[bot]'
-    runs-on: ubuntu-latest
+    outputs:
+      error: ${{ steps.validate.outputs.error }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-          # Safe: the step that executes fork code below has no secret in its
-          # env — only the later "Comment on validation failure" step (which
-          # runs no contributor code) sees GH_TOKEN. See #154 for the audit.
-          allow-unsafe-pr-checkout: true
 
-      - name: Check PR touches only players/*.py
-        id: scope
-        run: |
-          set -euo pipefail
-
-          git fetch origin main
-
-          # Skip non-player PRs (same guard as register job) — runs before any
-          # dependency install so a PR that also modifies pyproject.toml/uv.lock
-          # never gets its lockfile installed. See #154.
-          all_changed=$(git diff --name-only origin/main...HEAD || true)
-          non_player=$(echo "$all_changed" | grep -v '^players/' || true)
-          if [ -n "$non_player" ]; then
-            echo "PR touches non-player files — skipping validation."
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          changed=$(git diff --name-only --diff-filter=AM origin/main...HEAD -- 'players/*.py' || true)
-          if [ -z "$changed" ]; then
-            echo "No player files added or modified — skipping validation."
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "proceed=true" >> "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v8.2.0
-        if: steps.scope.outputs.proceed == 'true'
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
         with:
           python-version: "3.11"
+          enable-cache: false # shared with jobs that hold credentials
 
       - name: Install dependencies
-        if: steps.scope.outputs.proceed == 'true'
         run: uv sync --no-install-project
+
+      - name: Check what the PR changes
+        id: check
+        run: |
+          git fetch --no-tags origin "$HEAD_SHA"
+          uv run python .github/scripts/check_player_pr.py
 
       - name: Validate player can be imported and instantiated
-        id: validate_file
-        if: steps.scope.outputs.proceed == 'true'
-        run: |
-          set -euo pipefail
-
-          # Only validate added/modified files; deletions don't need an import check
-          changed=$(git diff --name-only --diff-filter=AM origin/main...HEAD -- 'players/*.py' || true)
-
-          while IFS= read -r player_file; do
-            [ -z "$player_file" ] && continue
-            if ! output=$(uv run python -m game.validate "$player_file" 2>&1); then
-              echo "$output"
-              echo "$output" > /tmp/validate_error.txt
-              exit 1
-            fi
-            echo "$output"
-          done <<< "$changed"
-
-      - name: Comment on validation failure
-        if: failure() && steps.validate_file.conclusion == 'failure'
+        id: validate
+        if: steps.check.outputs.file != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PLAYER_FILE: ${{ steps.check.outputs.file }}
+          CANDIDATE_DIR: ${{ runner.temp }}/candidate
         run: |
-          output=$(cat /tmp/validate_error.txt 2>/dev/null || echo "Unknown validation error")
-          gh pr comment "$PR_NUMBER" --body "❌ Player file cannot be loaded — fix these errors before the PR can be merged:
-          \`\`\`
-          ${output}
-          \`\`\`"
+          mkdir -p "$CANDIDATE_DIR"
+          candidate="$CANDIDATE_DIR/$(basename "$PLAYER_FILE")"
+          git show "$HEAD_SHA:$PLAYER_FILE" > "$candidate"
+          if output=$(uv run python -m game.validate "$candidate" 2>&1); then
+            echo "$output"
+            exit 0
+          fi
+          echo "$output"
+          end="end-$(openssl rand -hex 16)"
+          {
+            echo "error<<$end"
+            head -c 3000 <<< "$output"
+            echo
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
+          exit 1
 
-  register:
-    # Holds LEADERBOARD_PAT and runs no contributor code. Privileged operations
-    # use the PAT (GH_TOKEN); GITHUB_TOKEN is used only for PR comments.
+  report:
+    # Apart from `validate`, so that the job running a contributor's code can't comment.
+    needs: validate
+    if: failure() && needs.validate.outputs.error != ''
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
-    needs: validate
-    if: github.actor != 'github-actions[bot]'
-    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Comment on validation failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ERROR: ${{ needs.validate.outputs.error }}
+        run: |
+          {
+            echo "❌ Player file cannot be loaded — fix these errors before the PR can be merged:"
+            echo '```'
+            tr -d '`' <<< "$ERROR"
+            echo '```'
+          } | gh pr comment "$PR_NUMBER" --body-file -
+
+  register:
+    # Holds LEADERBOARD_PAT and runs no contributor code.
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-          # Safe: this job never imports/executes the fork's players/*.py
-          # content (only reads filenames via basename and looks up
-          # ownership through this repo's own trusted scripts) — the
-          # privileged LEADERBOARD_PAT below is never exposed to fork code.
-          # See #154 for the audit.
-          allow-unsafe-pr-checkout: true
 
-      - name: Check PR touches only players/*.py
-        id: scope
-        run: |
-          set -euo pipefail
-
-          git fetch origin main
-
-          # Runs before any dependency install so a PR that also modifies
-          # pyproject.toml/uv.lock never gets its lockfile installed on a
-          # runner that later holds LEADERBOARD_PAT. See #154.
-          all_changed=$(git diff --name-only origin/main...HEAD || true)
-          if [ -z "$all_changed" ]; then
-            echo "No file changes detected — not a player registration PR, skipping."
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          non_player=$(echo "$all_changed" | grep -v '^players/' || true)
-          if [ -n "$non_player" ]; then
-            echo "PR touches non-player files — not a player registration PR, skipping."
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "proceed=true" >> "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v8.2.0
-        if: steps.scope.outputs.proceed == 'true'
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
         with:
           python-version: "3.11"
+          enable-cache: false
 
       - name: Install dependencies
-        if: steps.scope.outputs.proceed == 'true'
         run: uv sync --no-install-project
 
-      - name: Validate and queue merge
-        if: steps.scope.outputs.proceed == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.LEADERBOARD_PAT }}
-          COMMENT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          ACTOR: ${{ github.actor }}
-          REPOSITORY: ${{ github.repository }}
+      - name: Check what the PR changes
+        # Again, rather than taken from `validate`, which has run a contributor's code.
+        id: check
         run: |
-          set -euo pipefail
+          git fetch --no-tags origin "$HEAD_SHA"
+          uv run python .github/scripts/check_player_pr.py
 
-          added=$(git diff --name-only --diff-filter=A origin/main...HEAD -- 'players/*.py' || true)
-          modified=$(git diff --name-only --diff-filter=M origin/main...HEAD -- 'players/*.py' || true)
-          deleted=$(git diff --name-only --diff-filter=D origin/main...HEAD -- 'players/*.py' || true)
+      - name: Reject
+        if: steps.check.outputs.action == 'reject'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ steps.check.outputs.reason }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body "❌ $REASON"
+          exit 1
 
-          n_added=0; [ -n "$added" ] && n_added=$(echo "$added" | wc -l | tr -d ' ')
-          n_modified=0; [ -n "$modified" ] && n_modified=$(echo "$modified" | wc -l | tr -d ' ')
-          n_deleted=0; [ -n "$deleted" ] && n_deleted=$(echo "$deleted" | wc -l | tr -d ' ')
-
-          post_rejection() {
-            gh pr comment "$PR_NUMBER" --body "❌ $1"
-            exit 1
-          }
-
-          # Reject mixed PRs
-          if [ "$n_deleted" -gt 0 ] && [ "$((n_added + n_modified))" -gt 0 ]; then
-            post_rejection "PRs must not mix player additions/modifications with deletions."
-          fi
-          if [ "$n_added" -gt 1 ]; then
-            post_rejection "Each PR must add exactly one player file."
-          fi
-          if [ "$n_modified" -gt 1 ]; then
-            post_rejection "Each PR must modify exactly one player file."
-          fi
-
-          # Admin player PRs require manual merge — auto-merge is for contributors only.
-          is_admin=$(gh api "repos/${REPOSITORY}/collaborators/${ACTOR}/permission" \
-            --jq '.permission == "admin"' 2>/dev/null || echo "false")
-
-          maybe_merge() {
-            if [ "$is_admin" = "true" ]; then
-              GH_TOKEN="$COMMENT_TOKEN" gh pr comment "$PR_NUMBER" \
-                --body "✅ Validated. Admin player PR — **merge manually** when ready."
-            else
-              gh pr merge "$PR_NUMBER" --auto --squash
-            fi
-          }
-
-          # ── Deletion ──
-          if [ "$n_deleted" -gt 0 ] && [ "$n_added" -eq 0 ] && [ "$n_modified" -eq 0 ]; then
-            if [ "$is_admin" != "true" ]; then
-              while IFS= read -r filepath; do
-                [ -z "$filepath" ] && continue
-                cls_stem=$(basename "$filepath" .py)
-                owner=$(uv run python .github/scripts/lb_owner.py "$cls_stem")
-                if [ "$owner" != "$ACTOR" ]; then
-                  post_rejection "You can only delete your own player files. '$filepath' belongs to '${owner}'."
-                fi
-              done <<< "$deleted"
-            fi
-
-            maybe_merge
+      - name: Ask for a review
+        if: steps.check.outputs.action == 'review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ secrets.LEADERBOARD_PAT }}
+          GH_REPO: ${{ github.repository }}
+          BLOB: ${{ steps.check.outputs.blob }}
+          SUBJECT: ${{ steps.check.outputs.subject }}
+        run: |
+          # The last version of the player's code announced here, if any. Only this
+          # workflow's own comments count; anybody can write one that looks like them.
+          announced=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .body' \
+            | sed -n 's/^<!-- player-version: \([0-9a-z]*\) -->$/\1/p' | tail -n 1)
+          version="${BLOB:-deleted}"
+          if [ "$announced" = "$version" ]; then
+            echo "Already announced, and the player's code hasn't changed since."
             exit 0
           fi
 
-          # ── Addition ──
-          # The validate job (needs: validate) already imported and vetted the
-          # player file. This privileged step must NOT execute player code, so
-          # it only checks uniqueness against leaderboard.yaml by class name.
-          if [ "$n_added" -eq 1 ] && [ "$n_modified" -eq 0 ] && [ "$n_deleted" -eq 0 ]; then
-            player_file="$added"
-            cls_stem=$(basename "$player_file" .py)
-            exists=$(uv run python .github/scripts/lb_has_player.py "$cls_stem")
-            if [ "$exists" = "true" ]; then
-              post_rejection "A player with that class name already exists. Please choose a unique class name."
-            fi
-            maybe_merge
-            exit 0
+          # Whatever was reviewed or queued before, it wasn't this version.
+          queued=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$queued" = "true" ]; then
+            GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --disable-auto
           fi
 
-          # ── Modification ──
-          if [ "$n_modified" -eq 1 ] && [ "$n_added" -eq 0 ] && [ "$n_deleted" -eq 0 ]; then
-            player_file="$modified"
-            cls_stem=$(basename "$player_file" .py)
-
-            if [ "$is_admin" != "true" ]; then
-              owner=$(uv run python .github/scripts/lb_owner.py "$cls_stem")
-              if [ "$owner" != "$ACTOR" ]; then
-                post_rejection "You can only modify your own player files. '$player_file' belongs to '${owner}'."
-              fi
+          {
+            if [ -n "$announced" ]; then
+              echo "⚠️ The player's code has changed since the last check, so it needs a new review."
+              echo
             fi
+            echo "✅ Checks passed for commit ${HEAD_SHA:0:12}. A maintainer has to review and merge this PR."
+            echo
+            echo "To merge exactly this version:"
+            echo '```bash'
+            echo "gh pr merge $PR_NUMBER --repo $GH_REPO --squash --match-head-commit $HEAD_SHA --subject \"$SUBJECT\" --body \"\""
+            echo '```'
+            echo "<!-- player-version: $version -->"
+          } | gh pr comment "$PR_NUMBER" --body-file -
 
-            maybe_merge
-            exit 0
-          fi
-
-          post_rejection "No valid player file changes detected. PRs touching \`players/\` must add, modify, or delete \`.py\` files."
+      - name: Queue the merge
+        if: steps.check.outputs.action == 'merge'
+        env:
+          # A merge made with GITHUB_TOKEN wouldn't start update-leaderboard.yml.
+          GH_TOKEN: ${{ secrets.LEADERBOARD_PAT }}
+          SUBJECT: ${{ steps.check.outputs.subject }}
+        run: |
+          gh pr merge "$PR_NUMBER" --auto --squash --match-head-commit "$HEAD_SHA" \
+            --subject "$SUBJECT" --body ""
