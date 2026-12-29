@@ -16,7 +16,6 @@ promotions/relegations are in effect before the next tier above starts.
 
 import math
 import os
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +33,7 @@ if _repo_root_str not in sys.path:
 
 from game.season.phase import season_phase  # noqa: E402
 from game.season.results import LiveGames  # noqa: E402
+from game.season.tracking import post_summary  # noqa: E402
 from game.season.utils import (  # noqa: E402
     _TIER_LABEL,
     _load_lb,
@@ -327,13 +327,7 @@ def _post_season_summary(issue_number: int, summary_file: str) -> None:
     if _DRY_RUN:
         print(f"[dry-run] would post summary to issue #{issue_number}")
         return
-    result = subprocess.run(
-        ["gh", "issue", "comment", str(issue_number), "--body-file", summary_file],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        print(f"[warn] gh issue comment failed: {result.stderr}", file=sys.stderr)
+    post_summary(issue_number, summary_file)
 
 
 def _post_season_from_lb(lb_path: str, summary_file: str) -> None:

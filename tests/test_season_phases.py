@@ -123,6 +123,7 @@ def test_tournament_play_then_save(monkeypatch, tmp_path, lb_path):
             return _fake_games(pool, n_games)
 
         monkeypatch.setattr(mod, "_run_pool", run_pool)
+        monkeypatch.setattr(mod, "find_issue", lambda title: None)
         monkeypatch.setattr(mod, "_gh_create_issue", lambda *a: issues.append(phase) or 7)
         monkeypatch.setattr(mod, "_gh_post_comment", lambda *a: None)
         for key, value in {

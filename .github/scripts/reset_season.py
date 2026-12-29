@@ -33,6 +33,7 @@ if _repo_root_str not in sys.path:
 
 from game.season.phase import season_phase  # noqa: E402
 from game.season.results import LiveGames  # noqa: E402
+from game.season.tracking import find_issue, post_summary  # noqa: E402
 from game.season.utils import (  # noqa: E402
     _load_lb,
     _save_lb,
@@ -243,13 +244,7 @@ def _gh_post_comment(issue_number: int, body_file: str, repo: str) -> None:
     if _DRY_RUN:
         print(f"[dry-run] would post comment to issue #{issue_number} in {repo}")
         return
-    result = subprocess.run(
-        ["gh", "issue", "comment", str(issue_number), "--repo", repo, "--body-file", body_file],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        print(f"[warn] gh issue comment failed: {result.stderr}", file=sys.stderr)
+    post_summary(issue_number, body_file)
 
 
 def create_season_issue(lb_path: str, quarter: str, summary_file: str) -> None:
@@ -267,8 +262,12 @@ def create_season_issue(lb_path: str, quarter: str, summary_file: str) -> None:
         return
 
     title = f"{quarter} Season"
-    issue_number = _gh_create_issue(title, repo)
-    print(f"[done] Created issue #{issue_number}: {title}")
+    issue_number = None if _DRY_RUN else find_issue(title)
+    if issue_number is None:
+        issue_number = _gh_create_issue(title, repo)
+        print(f"[done] Created issue #{issue_number}: {title}")
+    else:
+        print(f"[skip] An earlier attempt already created issue #{issue_number}: {title}")
 
     if os.path.exists(summary_file):
         _gh_post_comment(issue_number, summary_file, repo)
