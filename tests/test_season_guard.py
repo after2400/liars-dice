@@ -5,6 +5,7 @@ They run the step's own script, with a fixed clock and stand-ins for `git` and `
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,8 +15,9 @@ from game.season.utils import _save_lb
 
 WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "run-season.yml"
 
-_GNU_DATE = b"GNU" in subprocess.run(["date", "--version"], capture_output=True).stdout
-pytestmark = pytest.mark.skipif(not _GNU_DATE, reason="the step needs GNU date, as on the runner")
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="the step needs the `date` of Linux, as on the runner"
+)
 
 _STUBS = {
     # `date -d "<n> hours ago" <format>`, counted from $CLOCK

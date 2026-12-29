@@ -725,7 +725,8 @@ def test_round_players_first_element_is_opener(tmp_path):
                 return Bet(1, 2, self.name)
             return Bet(prior_bet.quantity + 1, prior_bet.face, self.name)
 
-    run_series(players + [AlwaysBid()], n_games=5, isolated=False)
+    # Who opens is random. In 5 games, about 1 run in 100 never had OpenerSpy open.
+    run_series(players + [AlwaysBid()], n_games=50, isolated=False)
 
     spy_cls = players[0].__class__
     assert len(spy_cls.opener_calls) > 0, "OpenerSpy was never the opener"
