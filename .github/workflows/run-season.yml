@@ -77,58 +77,48 @@ jobs:
             exit 0
           fi
 
-          # GitHub starts scheduled runs hours late, at times after midnight. What counts
-          # is the day the run was due: until 9am UTC, that is still the day before.
+          # The last Monday on which a season was due, at 9am UTC
           day=$(date -d "${TODAY:-9 hours ago}" +%F)
-          DOW=$(date -d "$day" +%u)
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$DOW" != "1" ]; then
-            # Non-Monday: only run if new players joined since the last successful run
-            if ! last_run=$(gh run list --workflow=run-season.yml --branch=main \
-              --status=success --limit=20 --json createdAt,displayTitle \
-              --jq '[.[] | select(.displayTitle != "Season rehearsal")] | .[0].createdAt // empty'); then
-              echo "::warning::Could not look up the last run, see the error above."
-              last_run=""
-            fi
-            since="${last_run:-48 hours ago}"
-            echo "Looking for players added since: $since"
-            added=$(git log --since="$since" --no-renames --diff-filter=A --name-only \
-              --pretty=format: -- 'players/*.py')
-            if [ -n "$added" ]; then
-              echo "mode=season" >> "$GITHUB_OUTPUT"
-              echo "New player(s) since last run — running season."
-            else
-              echo "mode=skip" >> "$GITHUB_OUTPUT"
-              echo "No new players since last run — skipping."
-            fi
+          monday=$(date -d "$day $(($(date -d "$day" +%u) - 1)) days ago" +%F)
+
+          # A new quarter starts on its first Monday. Its first run plays the tournament,
+          # however late that is. reset_season.py records the last one played: 2026-Q4.
+          quarter=$(date -d "$monday" +%Y-Q%q)
+          played=$(sed -n '/^tournament_state:/,/^[^ ]/s/^  quarter: //p' leaderboard.yaml)
+          echo "Last season due: $monday ($quarter). Last tournament: ${played:-none}."
+          if [[ "$played" < "$quarter" ]]; then
+            echo "mode=tournament" >> "$GITHUB_OUTPUT"
+            echo "First run of $quarter — running the tournament."
             exit 0
           fi
 
-          if [ "$GITHUB_EVENT_NAME" != "schedule" ] && [ -z "$TODAY" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
             # Started by hand, or for a new player
             echo "mode=season" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Mirrors game/season/utils.py::is_tournament_monday() as a pure date
-          # check — no interpreter/dependency startup, no swallowed failures.
-          # (Previously this exec'd the whole of reset_season.py just to read a
-          # boolean, which actually ran the real tournament reset as a side
-          # effect and silently fell back to "season" on any failure.)
-          IS_TOURNAMENT=false
-          case "$(date -d "$day" +%-m)" in
-            1|4|7|10)
-              if [ "$DOW" = "1" ] && [ "$(date -d "$day" +%-d)" -le 7 ]; then
-                IS_TOURNAMENT=true
-              fi
-              ;;
-          esac
-
-          if [ "$IS_TOURNAMENT" = "true" ]; then
-            echo "mode=tournament" >> "$GITHUB_OUTPUT"
-            echo "Tournament Monday detected."
-          else
+          # GitHub starts scheduled runs hours late, at times on the next day, and drops
+          # some. So what counts isn't today's weekday, but whether a season was played
+          # since Monday. If this lookup fails, so does the run, and the next catches up.
+          last_run=$(gh run list --workflow=run-season.yml --branch=main \
+            --status=success --limit=20 --json createdAt,displayTitle \
+            --jq '[.[] | select(.displayTitle != "Season rehearsal")] | .[0].createdAt // empty')
+          echo "Last run: ${last_run:-none}"
+          if [[ "$last_run" < "${monday}T09" ]]; then
             echo "mode=season" >> "$GITHUB_OUTPUT"
-            echo "Regular season run."
+            echo "Monday's season is still to be played — running it."
+            exit 0
+          fi
+
+          added=$(git log --since="$last_run" --no-renames --diff-filter=A --name-only \
+            --pretty=format: -- 'players/*.py')
+          if [ -n "$added" ]; then
+            echo "mode=season" >> "$GITHUB_OUTPUT"
+            echo "New player(s) since last run — running season."
+          else
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+            echo "No new players since last run — skipping."
           fi
 
   play:

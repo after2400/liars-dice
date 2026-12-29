@@ -8,7 +8,7 @@
 
 **The quarter cycle:**
 
-1. **Tournament Monday** (first Monday of Jan/Apr/Jul/Oct) — `reset_season.py`: zeros all `tier_stats`, runs pool games to rank everyone, calls `assign_placements()` to write new tiers into `leaderboard.yaml`, creates the quarter's GitHub tracking issue.
+1. **Tournament Monday** (first Monday of Jan/Apr/Jul/Oct, or the first run after it) — `reset_season.py`: zeros all `tier_stats`, runs pool games to rank everyone, calls `assign_placements()` to write new tiers into `leaderboard.yaml`, creates the quarter's GitHub tracking issue.
 2. **Regular Mondays** — `run_season.py`: runs games per tier bottom-up (inactive → L1 → CH → PRM), applies promotions/relegations via `apply_season_results()` + `settle_relegations()`, updates README standings, posts a summary comment to the tracking issue.
 
 **Single source of truth:** `leaderboard.yaml` — mutated in-place by every script. The tournament resets it; there is no separate per-quarter file.

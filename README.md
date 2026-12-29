@@ -110,7 +110,8 @@ Three workflows run the league:
 
 **`run-season.yml`** — due daily at 9am UTC, though GitHub often starts it hours later; a guard job decides whether to actually run
 
-- Runs on Mondays (weekly cadence), or on another day if a player was added since the last run; `workflow_dispatch` always runs. A late run counts for the day it was due
+- Plays a season every Monday, or on another day if a player was added since the last run; `workflow_dispatch` always runs
+- If Monday's run is dropped, fails or starts a day late, the next run catches up. Likewise, the first run of a new quarter (from its first Monday on) plays the tournament, however late it is
 - One job plays the games, without any credentials. Another works out the standings from the results and saves them, without running any player
 - Plays `N_GAMES` (default 1000) games in each active tier, bottom-up: `inactive → L1 → CH → PRM`
 - Promotions and relegations are applied between tiers (so a player promoted from L1 can compete in CH the same day)

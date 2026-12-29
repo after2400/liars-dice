@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Quarterly season reset — runs the tournament and re-seeds all tiers.
 
-Run conditions (handled by run-monday.yml):
-  - First Monday of a new quarter (automatic)
-  - Any Monday when force_tournament=true is passed to the workflow
+Run conditions (handled by run-season.yml):
+  - The first run of a new quarter, from its first Monday on (automatic)
+  - Any run when force_tournament=true is passed to the workflow
 
 Idempotency: progress is tracked in leaderboard.yaml under `tournament_state`.
 Re-running after a failure resumes from the last completed step.
