@@ -8,25 +8,17 @@ on every turn: the parent (`ReadModelWriter`) appends into one
 `bet_history_view(log_len)` / `outcomes_view()` with direct offset lookups —
 no scan, no copy of prior entries.
 
-Read-only mechanism (spike-confirmed, see Task 6 report for full spike output):
-`memoryview(shm.buf).toreadonly()` is a Python-level guard only — it blocks
-writes made *through that specific memoryview*, but the underlying `shm.buf`
-handle it wraps stays fully writable, so any code that reaches `shm.buf`
-another way (or never goes through `.toreadonly()`) can still mutate the
-block. The spike confirmed re-opening the block's fd with
-`mmap.mmap(shm._fd, size, prot=mmap.PROT_READ)` gives a true OS-enforced
-read-only mapping: writes through it raise `TypeError` at the syscall/mmap
-level, not just at a Python wrapper level. `ReadModelReader` uses that path
-exclusively and never touches the writable `shm.buf` at all, and — after a
-real exploit (`players/malignant.py`, see memory project_malignant_shm_sabotage)
-reached the writable `SharedMemory` object via reflection on a live reader
-instance and used it to corrupt the outcome-data region — does not keep that
-object around after construction either: it's closed before `__init__`
-returns, once the read-only `_ro_mmap` (its own independent OS mapping) is
-established. `SharedMemory._fd` is a private attribute, POSIX-only (this
-project targets POSIX per CLAUDE.md — darwin/linux); if a future CPython
-removes it we raise a clear `RuntimeError` rather than silently falling back
-to a weaker guard.
+Read-only mechanism: enforced by the OS, in two independent places. Python-level
+guards (`memoryview.toreadonly()`) only cover writes made through that one object,
+and a real exploit (`players/malignant.py`) reached the writable handle behind one
+by reflection and corrupted the outcome-data region for every other player.
+  - The writer takes away write permission on the block right after creating it. Its
+    own handle, already open, keeps working; nobody can open another for writing.
+  - `ReadModelReader` opens the block read-only and maps it `PROT_READ`. The process
+    never holds a writable handle, and a mapping made from a read-only descriptor
+    can't be made writable afterwards.
+This needs `_posixshmem` and `SharedMemory._fd`, which are private and POSIX-only.
+This project targets POSIX (darwin/linux).
 
 The spike also measured latency: 10k fixed-size record append/read came to
 ~0.1us per record (struct.pack_into / unpack_from directly against a shared
@@ -43,13 +35,14 @@ block name):
     `bet.quantity`, `bet.face`, `dice_count`) addressed directly by
     `offset = region_start + index * RECORD_SIZE` — no index table needed
     since every record is the same size. `bet_history` entries from
-    `script.py` are fixed-shape, so this fits without a pickle fallback.
+    `script.py` are fixed-shape, so this fits without a serialised fallback.
   - outcome index: an array of uint32 byte-offsets into the outcome data
     region, one per outcome, appended alongside each outcome.
-  - outcome data: length-prefixed pickled blobs. `script.py`'s outcome
+  - outcome data: length-prefixed marshal blobs. `script.py`'s outcome
     entries are NOT fixed-shape (`hands` is a dict keyed by however many
     players are still active, each value a variable-length dice tuple), so
-    outcomes use the pickled-blob fallback the brief anticipated.
+    outcomes are serialised. With marshal rather than pickle: it only carries
+    builtin types, so reading a blob can never import or call anything.
 
 Publish ordering (parent never lets a reader observe a half-written entry):
 payload bytes are written first, then the count field that makes them
@@ -73,10 +66,10 @@ invariant would break and `outcomes_view` would need an equivalent explicit
 bound — flagged here for whoever wires the parent side (Task 7).
 
 GameStats channel (Task 7): a separate double-buffered region, added
-alongside the bet/outcome regions in the same block. `publish_stats` pickles
+alongside the bet/outcome regions in the same block. `publish_stats` serialises
 `GameStats.snapshot_state()` (a plain-dict deep-copy — see stats.py; the raw
-backing stores include `defaultdict(lambda: ...)` factories that are not
-picklable) and writes it into whichever of the two stats buffers is
+backing stores include `defaultdict(lambda: ...)` factories that can't be
+serialised) and writes it into whichever of the two stats buffers is
 currently NOT the one readers are pointed at, then flips a single
 `stats_active` header field (0 or 1) to that buffer LAST — same
 write-payload-then-publish-visibility ordering as the bet/outcome regions.
@@ -93,8 +86,10 @@ or locking, not just two buffers.
 
 from __future__ import annotations
 
+import _posixshmem
+import marshal
 import mmap
-import pickle
+import os
 import struct
 from dataclasses import dataclass
 from multiprocessing import shared_memory
@@ -190,15 +185,16 @@ def _compute_layout(size_bytes: int) -> _Layout:
 
 
 def _plain(obj):
-    """Recursively convert MappingProxyType -> dict so pickle can serialize it.
+    """Recursively convert to builtin types only, which is all marshal accepts.
 
     script.py's real outcome entries (and their nested `hands` field) are
-    MappingProxyType, which is not picklable in this Python version. Callers
-    of append_outcome may pass either raw script.py entries or already-plain
-    dicts (as the tests do); this makes both work.
+    MappingProxyType. Callers of append_outcome may pass either raw script.py
+    entries or already-plain dicts (as the tests do); this makes both work.
     """
     if isinstance(obj, (dict, MappingProxyType)):
         return {k: _plain(v) for k, v in obj.items()}
+    if isinstance(obj, Bet):
+        return (obj.quantity, obj.face, obj.player)
     return obj
 
 
@@ -213,6 +209,9 @@ class ReadModelWriter:
     def __init__(self, size_bytes: int):
         self._layout = _compute_layout(size_bytes)
         self._shm = shared_memory.SharedMemory(create=True, size=size_bytes)
+        # We already hold it open for writing. Nobody can open it for writing again:
+        # the workers run as this same user, and only ever need to read.
+        os.fchmod(self._shm._fd, 0o400)  # noqa: SLF001 — see ReadModelReader
         # Pin the LOGICAL size_bytes into the header (not self._shm.size, which the
         # OS may round up to a page boundary) so the reader recomputes the exact
         # same region layout from it. stats_active/stats_len0/stats_len1 all start
@@ -285,7 +284,7 @@ class ReadModelWriter:
                 "ReadModelWriter: outcome capacity exhausted "
                 f"({self._layout.outcome_capacity} records) — allocate a larger size_bytes"
             )
-        blob = pickle.dumps(_plain(entry), protocol=pickle.HIGHEST_PROTOCOL)
+        blob = marshal.dumps(_plain(entry))
         needed = 4 + len(blob)
         if write_pos + needed > self._layout.outcome_data_capacity:
             raise BufferError(
@@ -314,7 +313,7 @@ class ReadModelWriter:
         """
         active, _len0, _len1 = self._read_stats_header()
         target = 1 - active
-        blob = pickle.dumps(stats.snapshot_state(), protocol=pickle.HIGHEST_PROTOCOL)
+        blob = marshal.dumps(stats.snapshot_state())
         capacity = self._layout.stats_buffer_capacity
         if len(blob) > capacity:
             raise BufferError(
@@ -404,9 +403,11 @@ class _OutcomesView:
         data_offset = self._layout.outcome_data_offset + rel_offset
         (length,) = struct.unpack_from("<I", self._mmap, data_offset)
         blob = bytes(self._mmap[data_offset + 4 : data_offset + 4 + length])
-        data = pickle.loads(blob)
+        data = marshal.loads(blob)
         if "hands" in data:
             data["hands"] = MappingProxyType(data["hands"])
+        if data.get("final_bet") is not None:
+            data["final_bet"] = Bet(*data["final_bet"])
         return MappingProxyType(data)
 
     def __getitem__(self, idx: int | slice) -> MappingProxyType | list[MappingProxyType]:
@@ -433,39 +434,21 @@ class ReadModelReader:
     """Child-side handle: maps the block read-only and answers turn-scoped views."""
 
     def __init__(self, name: str):
-        # Open the normal (writable-by-default) handle only transiently, purely to
-        # read the header and obtain the fd — never stored on self. Player code
-        # running in the same worker can reach any attribute this instance holds
-        # via plain reflection (e.g. sys._getframe() stack-walking from inside
-        # algo()), so keeping the writable SharedMemory object around as e.g.
-        # self._shm would hand out a live writable buf to anyone who finds this
-        # reader, regardless of what ReadModelReader's own methods touch — exactly
-        # the bypass players/malignant.py used (see memory
-        # project_malignant_shm_sabotage) to corrupt the outcome-data region out
-        # from under every other player in the game. Closing `shm` before
-        # returning does not invalidate `_ro_mmap` below: the read-only mapping is
-        # its own OS-level object once mmap() returns, independent of the fd used
-        # to create it.
-        shm = shared_memory.SharedMemory(name=name)
+        # Opened read-only from the start, not through SharedMemory, which can only
+        # open for writing. Player code in this worker can reach any attribute of this
+        # instance by reflection, so no writable handle may exist here, not even
+        # briefly: that was how players/malignant.py corrupted the outcome data under
+        # every other player in the game. A mapping made from a read-only descriptor
+        # can't be made writable later either.
+        fd = _posixshmem.shm_open("/" + name.lstrip("/"), os.O_RDONLY, mode=0)
         try:
-            magic, size_bytes, _bet_count, _outcome_count, _write_pos, _active, _len0, _len1 = (
-                struct.unpack_from(_HEADER_FMT, shm.buf, 0)
-            )
-            if magic != _MAGIC:
-                raise ValueError(f"shared memory block {name!r} is not a valid read-model block")
-            self._layout = _compute_layout(size_bytes)
-            try:
-                fd = shm._fd  # noqa: SLF001 — see module docstring: spike-confirmed,
-                # this is the only way to get a true OS-enforced read-only mapping.
-            except AttributeError as e:  # pragma: no cover - defensive, not expected on POSIX
-                raise RuntimeError(
-                    "ReadModelReader requires multiprocessing.shared_memory.SharedMemory._fd "
-                    "(POSIX-only, private) to open a read-only mapping; this CPython build "
-                    "does not expose it."
-                ) from e
-            self._ro_mmap = mmap.mmap(fd, shm.size, prot=mmap.PROT_READ)
+            self._ro_mmap = mmap.mmap(fd, os.fstat(fd).st_size, prot=mmap.PROT_READ)
         finally:
-            shm.close()
+            os.close(fd)  # the mapping doesn't need it
+        magic, size_bytes, *_ = struct.unpack_from(_HEADER_FMT, self._ro_mmap, 0)
+        if magic != _MAGIC:
+            raise ValueError(f"shared memory block {name!r} is not a valid read-model block")
+        self._layout = _compute_layout(size_bytes)
 
     def _read_header(self):
         return struct.unpack_from(_HEADER_FMT, self._ro_mmap, 0)
@@ -503,7 +486,7 @@ class ReadModelReader:
             return GameStats()
         offset = self._layout.stats_buf0_offset if active == 0 else self._layout.stats_buf1_offset
         blob = bytes(self._ro_mmap[offset : offset + length])
-        return GameStats.restore_state(pickle.loads(blob))
+        return GameStats.restore_state(marshal.loads(blob))
 
     def close(self) -> None:
         self._ro_mmap.close()

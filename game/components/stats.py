@@ -347,7 +347,7 @@ class GameStats:
         """Deep-convert every `_*` backing store to a plain (possibly nested) dict.
 
         Needed because several backing stores are `defaultdict(lambda: defaultdict(...))`
-        — the lambda factory is not picklable, so this must run before the state can
+        — the lambda factory can't be serialised, so this must run before the state can
         cross a `multiprocessing` process boundary. `restore_state` is the inverse.
         """
 
