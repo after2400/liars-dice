@@ -1,6 +1,39 @@
 # CHANGELOG
 
 
+## v3.0.10 (2026-12-29)
+
+### 🐞 Bug Fixes
+
+- **scripts**: Don't post a season twice when it is re-run
+  ([#229](https://github.com/after2400/liars-dice/pull/229),
+  [`4cdaa95`](https://github.com/after2400/liars-dice/commit/4cdaa95f8e82ad0d22cfca344ff30a25b21860f0))
+
+A season's issue and summary were posted before the leaderboard was pushed, and only the leaderboard remembered them. If that push failed, a re-run posted both again.
+
+Now a re-run asks GitHub first. It reuses the quarter's open issue if the workflow created it, and updates the summary it posted earlier. If GitHub can't be asked, it stops before posting anything.
+
+### 🔁 Continuous Integration
+
+- **workflows**: Keep the leaderboard token for runs on main
+  ([#228](https://github.com/after2400/liars-dice/pull/228),
+  [`6d14da4`](https://github.com/after2400/liars-dice/commit/6d14da4fb2d4ac930e45b8925c2a96db43b0c4c3))
+
+The five jobs that use LEADERBOARD_PAT now run in the `leaderboard` environment, which can be limited to `main` in the repository's settings. A rehearsal on another branch doesn't use the token, so it names no environment.
+
+Until the environment has its own LEADERBOARD_PAT, jobs get the repository secret as before.
+
+### 📖 Documentation
+
+- Tell everyone to install the hooks, bot authors included
+  ([#227](https://github.com/after2400/liars-dice/pull/227),
+  [`fc1f1d8`](https://github.com/after2400/liars-dice/commit/fc1f1d8ddad8dded746ed25d3566e3e932fc3438))
+
+Only CONTRIBUTING.md mentioned the hooks, and it sent bot authors to the wiki instead. The setup step is now in CLAUDE.md/AGENTS.md and the Player Guide too.
+
+The commit message hook also skipped most of the rules CI applies: it installs commitlint 18, but took the newest shared rules, which that version can't read. Pin the matching rules.
+
+
 ## v3.0.9 (2026-12-29)
 
 ### 🛡️ Security
